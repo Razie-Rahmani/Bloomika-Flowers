@@ -5,8 +5,9 @@ from sqladmin import Admin, ModelView
 from sqladmin.authentication import AuthenticationBackend
 from starlette.middleware import Middleware
 from starlette.middleware.sessions import SessionMiddleware
-from wtforms import SelectField
+from wtforms import SelectField, SelectMultipleField
 
+from .catalog import COLORS
 from .config import ADMIN_API_TOKEN, ADMIN_PASSWORD, APP_ENV
 from .orm import Order, Product, Variant, engine
 
@@ -37,9 +38,9 @@ class Auth(AuthenticationBackend):
 class ProductView(ModelView, model=Product):
     column_list = [Product.id, Product.name, Product.category, Product.price, Product.active]
     column_searchable_list = [Product.name, Product.category]
-    form_columns = [Product.name, Product.category, Product.price, Product.description, Product.tint, Product.featured, Product.active]
-    form_overrides = {"tint": SelectField}
-    form_args = {"tint": {"choices": TINTS}}
+    form_columns = [Product.name, Product.category, Product.price, Product.description, Product.colors, Product.featured, Product.active]
+    form_overrides = {"colors": SelectMultipleField}
+    form_args = {"colors": {"choices": list(COLORS.items())}}
     can_delete = False
 
 

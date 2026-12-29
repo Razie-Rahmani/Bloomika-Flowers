@@ -34,6 +34,7 @@ def init_db() -> None:
 def _product(p: Product, has_image: bool) -> dict:
     return {"id": p.id, "name": p.name, "description": p.description, "price": p.price,
             "category": p.category, "has_image": has_image, "tint": p.tint, "featured": p.featured,
+            "colors": p.colors or [],
             "variants": [{"id": v.id, "label": v.label, "price": v.price, "tint": v.tint}
                          for v in p.variants if v.active]}
 
@@ -72,6 +73,23 @@ def _set(model, key, **values) -> None:
 def update_product(product_id: int, **fields):
     _set(Product, product_id, **{k: v for k, v in fields.items() if v is not None})
     return get_product(product_id)
+
+
+def toggle_color(product_id: int, color: str) -> list[str]:
+    with Session.begin() as s:
+        p = s.get(Product, product_id)
+        p.colors = [c for c in p.colors if c != color] if color in p.colors else [*p.colors, color]
+        return p.colors
+
+
+def set_form_price(product_id: int, label: str, price: int) -> None:
+    """Price 0 means the flower isn't offered in this form."""
+    with Session.begin() as s:
+        v = s.scalar(select(Variant).where(Variant.product_id == product_id, Variant.label == label))
+        if not v:
+            v = Variant(product_id=product_id, label=label, price=price)
+            s.add(v)
+        v.price, v.active = price or v.price, price > 0
 
 
 def delete_product(product_id: int) -> None:

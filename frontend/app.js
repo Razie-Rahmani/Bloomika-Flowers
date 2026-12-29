@@ -64,17 +64,34 @@ function morph(opening) {
   return Promise.all([a.finished, b.finished]).then(() => { if (opening) { a.cancel(); b.cancel(); } });
 }
 
+const COLORS = { red: "قرمز", pink: "صورتی", white: "سفید", yellow: "زرد", blue: "آبی", purple: "بنفش", mixed: "ترکیبی" };
+const isSingle = v => v?.label === "تک شاخه";
+
+/* One color for a single flower; several for a bouquet; "mixed" stands alone */
+function pickColor(key) {
+  const has = current.colors.includes(key);
+  if (key === "mixed" || isSingle(current.v)) current.colors = [key];
+  else current.colors = has ? current.colors.filter(c => c !== key) : [...current.colors.filter(c => c !== "mixed"), key];
+  if (!current.colors.length) current.colors = [key];
+  paintColors();
+}
+function paintColors() {
+  detail.querySelectorAll("[data-color]").forEach(b => b.classList.toggle("on", current.colors.includes(b.dataset.color)));
+  detail.dataset.tint = current.colors.length > 1 ? "mixed" : current.colors[0] || "neutral";
+}
+
 function open(p, el) {
-  current = { p, v: p.variants[0] }; origin = el;
-  detail.dataset.tint = current.v?.tint || p.tint;
+  current = { p, v: p.variants[0], colors: p.colors.slice(0, 1) }; origin = el;
   detail.innerHTML = `<div class="stage">${media(p)}</div><div class="sheet">
     <h1>${esc(p.name)}</h1><span>${esc(p.category)}</span><p>${esc(p.description)}</p>
     <div class="chips">${p.variants.map((v, i) => `<button class="chip ${i ? "" : "on"}" data-variant="${v.id}">${esc(v.label)}</button>`).join("")}</div>
+    <div class="chips">${p.colors.map(c => `<button class="chip" data-color="${c}">${COLORS[c]}</button>`).join("")}</div>
     <h2 id="price">${money(current.v?.price ?? p.price)}</h2>
     <button class="primary" data-add>افزودن به سبد</button><button data-close>بازگشت</button></div>`;
   detail.getAnimations().forEach(a => a.cancel());
   detail.hidden = false; detail.scrollTop = 0;
   tg?.BackButton?.show();
+  paintColors();
   morph(true);
 }
 async function close() {
@@ -103,7 +120,7 @@ view.addEventListener("submit", async e => {
     const res = await fetch(`${API_BASE}/orders/`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...Object.fromEntries(new FormData(e.target)), init_data: tg?.initData || "",
-        items: cart.map(c => ({ id: c.id, variant_id: c.variant_id, quantity: c.qty })) })
+        items: cart.map(c => ({ id: c.id, variant_id: c.variant_id, colors: c.colors || [], quantity: c.qty })) })
     });
     if (!res.ok) throw new Error(res.status);
     const order = await res.json();
@@ -113,7 +130,7 @@ view.addEventListener("submit", async e => {
 });
 
 addEventListener("click", e => {
-  const t = e.target.closest("[data-fav],[data-go],[data-cat],[data-variant],[data-add],[data-close],[data-qty],[data-id]");
+  const t = e.target.closest("[data-fav],[data-go],[data-cat],[data-variant],[data-color],[data-add],[data-close],[data-qty],[data-id]");
   if (!t) return;
   const d = t.dataset;
   if (d.fav) { const id = +d.fav; favs = favs.includes(id) ? favs.filter(x => x !== id) : [...favs, id]; t.textContent = favs.includes(id) ? "♥" : "♡"; save(); if (page === "favs") render(); }
@@ -122,14 +139,17 @@ addEventListener("click", e => {
   else if (d.variant) {
     current.v = current.p.variants.find(v => v.id === +d.variant);
     detail.querySelectorAll("[data-variant]").forEach(b => b.classList.toggle("on", b === t));
-    detail.dataset.tint = current.v.tint || current.p.tint;
+    if (isSingle(current.v)) current.colors = current.colors.slice(0, 1);
+    paintColors();
     $("#price").textContent = money(current.v.price);
   }
+  else if (d.color) pickColor(d.color);
   else if ("add" in d) {
     const { p, v } = current, variant_id = v?.id ?? null;
-    const found = cart.find(c => c.id === p.id && c.variant_id === variant_id);
+    const colors = [...current.colors].sort();
+    const found = cart.find(c => c.id === p.id && c.variant_id === variant_id && String(c.colors) === String(colors));
     if (found) found.qty = Math.min(found.qty + 1, 99);
-    else cart.push({ id: p.id, variant_id, name: v ? `${p.name} - ${v.label}` : p.name, price: v?.price ?? p.price, qty: 1 });
+    else cart.push({ id: p.id, variant_id, colors, name: [p.name, v?.label, colors.map(c => COLORS[c]).join("، ")].filter(Boolean).join(" - "), price: v?.price ?? p.price, qty: 1 });
     save(); t.textContent = "اضافه شد ✓";
     tg?.HapticFeedback?.notificationOccurred("success");
   }

@@ -20,6 +20,7 @@ class ProductUpdate(BaseModel):
 class OrderItem(BaseModel):
     id: int
     variant_id: int | None = None
+    colors: list[str] = Field(default_factory=list, max_length=6)
     quantity: int = Field(ge=1, le=99)
 
 

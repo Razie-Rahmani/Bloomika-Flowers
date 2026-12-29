@@ -19,6 +19,7 @@ from aiogram.fsm.state import StatesGroup, State
 from .. import db
 from ..config import ADMIN_ID, SHOP_NAME
 from .setup import bot, dp
+from .options import options_keyboard  # its handlers must register first
 from .keyboards import (
     admin_menu_keyboard, order_list_keyboard, order_detail_keyboard,
     product_list_keyboard, product_detail_keyboard, faq_admin_list_keyboard,
@@ -264,6 +265,7 @@ async def admin_text_input(message: Message, state: FSMContext):
             summary = f"Added \"{data['new_name']}\" — {data['new_price']} ({data['new_category']})"
             summary += " with photo." if image_bytes else " (no photo)."
             await message.answer(summary, reply_markup=admin_menu_keyboard())
+            await message.answer("Now choose colors and forms:", reply_markup=options_keyboard(product_id))
         else:  # edit_photo
             saved = db.save_product_image(data["product_id"], image_bytes, mimetype)
             await message.answer("Photo updated." if saved else "Photo not saved: send a JPG, PNG or WebP under 5 MB.", reply_markup=admin_menu_keyboard())

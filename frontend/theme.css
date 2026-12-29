@@ -12,3 +12,5 @@
 [data-tint="yellow"] { --tint: #fbf1d3; }
 [data-tint="purple"] { --tint: #eee7f6; }
 [data-tint="mixed"] { --tint: linear-gradient(160deg, #f9e4e4, #eee7f6); }
+[data-tint="pink"] { --tint: #fce8f0; }
+[data-tint="white"] { --tint: #f4f4f1; }

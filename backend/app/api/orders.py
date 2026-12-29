@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from ..models import Order, StatusUpdate
 from ..deps import verify_admin_token
 from .. import db
+from ..catalog import COLORS, SINGLE
 from ..config import BOT_TOKEN
 from ..bot.notifs import update_order_status_and_notify
 
@@ -29,11 +30,11 @@ def create_order(order: Order):
     customer_id = _customer_id(order.init_data)
     quantities: dict[tuple, int] = {}
     for item in order.items:
-        key = (item.id, item.variant_id)
+        key = (item.id, item.variant_id, tuple(sorted(set(item.colors))))
         quantities[key] = quantities.get(key, 0) + item.quantity
 
     lines, items, total = [], {}, 0
-    for (product_id, variant_id), quantity in quantities.items():
+    for (product_id, variant_id, colors), quantity in quantities.items():
         product = db.get_product(product_id)
         if not product:
             raise HTTPException(status_code=400, detail="A product is no longer available")
@@ -44,6 +45,15 @@ def create_order(order: Order):
             if not variant:
                 raise HTTPException(status_code=400, detail="Choose an available option")
             name, price = f"{name} - {variant['label']}", variant["price"]
+        offered = product["colors"]
+        single = name.endswith(SINGLE) or f" - {SINGLE}" in name
+        if offered:
+            if (not colors or not set(colors) <= set(offered)
+                    or (len(colors) > 1 and (single or "mixed" in colors))):
+                raise HTTPException(status_code=400, detail="Choose an available color")
+            name += f" ({'، '.join(COLORS[c] for c in colors)})"
+        elif colors:
+            raise HTTPException(status_code=400, detail="Choose an available color")
         if name in items:
             name = f"{name} (#{variant_id or product_id})"
         items[name] = quantity

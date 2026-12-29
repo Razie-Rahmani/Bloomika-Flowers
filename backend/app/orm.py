@@ -25,6 +25,7 @@ class Product(Base):
     active: Mapped[bool] = mapped_column(default=True)
     featured: Mapped[bool] = mapped_column(default=False)
     tint: Mapped[str] = mapped_column(default="neutral")
+    colors: Mapped[list] = mapped_column(JSON, default=list)
     image_data: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     image_mimetype: Mapped[str | None]
     variants: Mapped[list["Variant"]] = relationship(back_populates="product", order_by="Variant.id")

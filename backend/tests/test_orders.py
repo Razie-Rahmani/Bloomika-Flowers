@@ -65,3 +65,20 @@ def test_bot_state_survives_restart():
     key = StorageKey(bot_id=1, chat_id=2, user_id=3)
     asyncio.run(DbStorage().set_data(key, {"new_name": "Rose"}))
     assert asyncio.run(DbStorage().get_data(key)) == {"new_name": "Rose"}
+
+
+def test_forms_and_colors():
+    from app.security import _hits
+    _hits.clear()  # earlier tests used up the order rate limit
+    pid = db.create_product("Lily", 100, "Flowers")
+    db.toggle_color(pid, "red"); db.toggle_color(pid, "blue")
+    db.set_form_price(pid, "تک شاخه", 100); db.set_form_price(pid, "دسته گل", 900)
+    single, bouquet = [v["id"] for v in db.get_product(pid)["variants"]]
+    def order(variant, colors):
+        return c.post("/orders/", json=dict(init_data=sign(), customer_name="a", address="b", postal_code="1",
+            phone_number="12345", items=[{"id": pid, "variant_id": variant, "colors": colors, "quantity": 1}])).status_code
+    assert order(bouquet, ["red", "blue"]) == 200
+    assert order(single, ["red", "blue"]) == 400
+    assert order(single, ["yellow"]) == 400
+    assert order(single, ["red"]) == 200
+    assert c.get(f"/admin/product/edit/{pid}").status_code == 200

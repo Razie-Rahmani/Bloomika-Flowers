@@ -71,6 +71,7 @@ def product_detail_keyboard(product_id: int) -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text="Category", callback_data=f"pedit_category_{product_id}")],
         [InlineKeyboardButton(text="Description", callback_data=f"pedit_description_{product_id}")],
         [InlineKeyboardButton(text="Photo", callback_data=f"pedit_photo_{product_id}")],
+        [InlineKeyboardButton(text="Colors and forms", callback_data=f"popt_{product_id}")],
         [InlineKeyboardButton(text="Delete", callback_data=f"pdel_{product_id}")],
         [InlineKeyboardButton(text="Back", callback_data="admin_products")],
     ])

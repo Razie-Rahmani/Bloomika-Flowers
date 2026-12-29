@@ -49,3 +49,19 @@ def test_admin_needs_login_and_works():
     c.post("/admin/login", data={"username": "a", "password": "p"})
     for page in ("product/list", "variant/list", "variant/create", "order/list"):
         assert c.get("/admin/" + page).status_code == 200
+
+
+def test_bad_images_are_rejected():
+    assert not db.save_product_image(1, b"not an image", "image/png")
+    assert db.save_product_image(1, b"\x89PNG....", "image/png")
+    tag = c.get("/products/1/photo").headers["etag"]
+    assert c.get("/products/1/photo", headers={"If-None-Match": tag}).status_code == 304
+
+
+def test_bot_state_survives_restart():
+    import asyncio
+    from aiogram.fsm.storage.base import StorageKey
+    from app.bot.storage import DbStorage
+    key = StorageKey(bot_id=1, chat_id=2, user_id=3)
+    asyncio.run(DbStorage().set_data(key, {"new_name": "Rose"}))
+    assert asyncio.run(DbStorage().get_data(key)) == {"new_name": "Rose"}

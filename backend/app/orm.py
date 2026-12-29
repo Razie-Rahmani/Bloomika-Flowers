@@ -1,7 +1,7 @@
 """Database tables."""
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, LargeBinary, create_engine, func
+from sqlalchemy import JSON, ForeignKey, LargeBinary, create_engine, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 from .config import DATABASE_URL
@@ -56,6 +56,7 @@ class Order(Base):
     postal_code: Mapped[str]
     address: Mapped[str]
     total_price: Mapped[int]
+    receipt_file_id: Mapped[str | None]
     status: Mapped[str] = mapped_column(default="pending_payment")
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     lines: Mapped[list["OrderItem"]] = relationship(lazy="selectin", order_by="OrderItem.id")
@@ -69,6 +70,14 @@ class OrderItem(Base):
     name: Mapped[str]
     unit_price: Mapped[int]
     quantity: Mapped[int]
+
+
+class FsmState(Base):
+    """Half-finished bot conversations, so a restart doesn't lose them."""
+    __tablename__ = "fsm_state"
+    key: Mapped[str] = mapped_column(primary_key=True)
+    state: Mapped[str | None]
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
 class Faq(Base):

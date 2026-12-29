@@ -1,5 +1,7 @@
 """Product catalog REST endpoints — list, photo, add, edit."""
-from fastapi import APIRouter, HTTPException, Depends
+import hashlib
+
+from fastapi import Request, APIRouter, HTTPException, Depends
 from fastapi.responses import Response
 
 from ..models import Product, ProductUpdate
@@ -21,12 +23,17 @@ def list_products():
 
 
 @router.get("/products/{product_id}/photo")
-def get_product_photo(product_id: int):
+def get_product_photo(product_id: int, request: Request):
     result = db.get_product_image(product_id)
     if not result:
         raise HTTPException(status_code=404, detail="No photo for this product")
     data, mimetype = result
-    return Response(content=data, media_type=mimetype)
+    # The phone keeps the photo and only downloads it again if it changed.
+    etag = f'"{hashlib.sha256(data).hexdigest()[:16]}"'
+    headers = {"ETag": etag, "Cache-Control": "no-cache"}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    return Response(content=data, media_type=mimetype, headers=headers)
 
 
 @router.post("/products/", dependencies=[Depends(verify_admin_token)])

@@ -92,6 +92,10 @@ async def customer_receipt_photo(message: Message):
     await bot.download(largest, destination=buf)
     contents = buf.getvalue()
 
-    order = await update_order_status_and_notify(order["id"], db.STATUS_PENDING_CONFIRMATION)
+    order_id = order["id"]
+    order = await update_order_status_and_notify(order_id, db.STATUS_PENDING_CONFIRMATION)
+    if not order:  # e.g. two photos sent at once
+        return
+    db.set_receipt(order_id, largest.file_id)
 
     await notify_admin_receipt(order, contents, f"receipt_{order['id']}.jpg")

@@ -1,6 +1,7 @@
 """Every query in the app. The bot and the API both call these."""
 from sqlalchemy import select, update
 
+from .config import APP_ENV
 from .orm import Base, Contact, Faq, Order, OrderItem, Product, Session, Variant, engine
 
 # --- Order status values ---
@@ -14,7 +15,9 @@ STATUS_DELIVERED = "delivered"
 
 def init_db() -> None:
     """Creates missing tables and default texts. Safe to run on every boot."""
-    Base.metadata.create_all(engine)
+    # Production tables are managed by "alembic upgrade head".
+    if APP_ENV == "development":
+        Base.metadata.create_all(engine)
     with Session.begin() as s:
         if not s.scalar(select(Contact).limit(1)):
             s.add(Contact(content="📞 09120000000\n📷 instagram.com/bloomika_flowers\nپاسخگویی: هر روز ۹ صبح تا ۹ شب"))
@@ -76,8 +79,21 @@ def delete_product(product_id: int) -> None:
     _set(Product, product_id, active=False)
 
 
-def save_product_image(product_id: int, data: bytes, mimetype: str) -> None:
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+IMAGE_STARTS = {"image/jpeg": b"\xff\xd8\xff", "image/png": b"\x89PNG", "image/webp": b"RIFF"}
+
+
+def save_product_image(product_id: int, data: bytes, mimetype: str) -> bool:
+    """False if the file is too big or isn't really that kind of image."""
+    start = IMAGE_STARTS.get(mimetype)
+    if not start or len(data) > MAX_IMAGE_BYTES or not data.startswith(start):
+        return False
     _set(Product, product_id, image_data=data, image_mimetype=mimetype)
+    return True
+
+
+def set_receipt(order_id: int, file_id: str) -> None:
+    _set(Order, order_id, receipt_file_id=file_id)
 
 
 def get_product_image(product_id: int):

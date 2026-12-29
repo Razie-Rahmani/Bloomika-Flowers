@@ -258,13 +258,15 @@ async def admin_text_input(message: Message, state: FSMContext):
                 data["new_name"], data["new_price"], data["new_category"], data.get("new_description")
             )
             if image_bytes:
-                db.save_product_image(product_id, image_bytes, mimetype)
+                if not db.save_product_image(product_id, image_bytes, mimetype):
+                    image_bytes = None
+                    await message.answer("Photo not saved: send a JPG, PNG or WebP under 5 MB.")
             summary = f"Added \"{data['new_name']}\" — {data['new_price']} ({data['new_category']})"
             summary += " with photo." if image_bytes else " (no photo)."
             await message.answer(summary, reply_markup=admin_menu_keyboard())
         else:  # edit_photo
-            db.save_product_image(data["product_id"], image_bytes, mimetype)
-            await message.answer("Photo updated.", reply_markup=admin_menu_keyboard())
+            saved = db.save_product_image(data["product_id"], image_bytes, mimetype)
+            await message.answer("Photo updated." if saved else "Photo not saved: send a JPG, PNG or WebP under 5 MB.", reply_markup=admin_menu_keyboard())
 
         await state.clear()
         return

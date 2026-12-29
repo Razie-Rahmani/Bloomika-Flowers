@@ -1,0 +1,14 @@
+/* All colors and shapes: edit here. */
+:root {
+  --bg: #faf8f3; --surface: #fff; --text: #263028; --muted: #6d766e;
+  --primary: #4f6f52; --on-primary: #fff; --line: #e8e4da;
+  --card-bg: #fff; --banner-bg: #e8eee4; --nav-bg: #323733;
+  --radius-card: 20px; --radius-button: 14px;
+  --shadow: 0 6px 18px rgb(38 48 40 / .08);
+}
+[data-tint="neutral"] { --tint: #eef0e8; }
+[data-tint="red"] { --tint: #f9e4e4; }
+[data-tint="blue"] { --tint: #e5eef8; }
+[data-tint="yellow"] { --tint: #fbf1d3; }
+[data-tint="purple"] { --tint: #eee7f6; }
+[data-tint="mixed"] { --tint: linear-gradient(160deg, #f9e4e4, #eee7f6); }

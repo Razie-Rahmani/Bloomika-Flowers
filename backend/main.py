@@ -1,3 +1,6 @@
+# V2 suggestiions:
+# 1. Connection pooling
+
 from fastapi import FastAPI, Request, HTTPException, Query, Depends, Header
 from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware

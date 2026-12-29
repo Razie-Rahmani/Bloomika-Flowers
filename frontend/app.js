@@ -1,266 +1,154 @@
-let cart = [];
-
-/* ========================================
-   Inline SVG icons (no emoji — accessible, theme-colored via currentColor)
-   ======================================== */
-const ICONS = {
-    backArrow: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"></path><path d="M12 19l-7-7 7-7"></path></svg>`,
-    check: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>`,
-    flower: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.2"></circle><path d="M12 9.8c-1.5 0-2.7-1.2-2.7-2.7S10.5 4.4 12 4.4s2.7 1.2 2.7 2.7-1.2 2.7-2.7 2.7Z"></path><path d="M12 14.2c1.5 0 2.7 1.2 2.7 2.7s-1.2 2.7-2.7 2.7-2.7-1.2-2.7-2.7 1.2-2.7 2.7-2.7Z"></path><path d="M14.2 12c0-1.5 1.2-2.7 2.7-2.7s2.7 1.2 2.7 2.7-1.2 2.7-2.7 2.7-2.7-1.2-2.7-2.7Z"></path><path d="M9.8 12c0 1.5-1.2 2.7-2.7 2.7S4.4 13.5 4.4 12s1.2-2.7 2.7-2.7 2.7 1.2 2.7 2.7Z"></path></svg>`,
-    emptyCart: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"></circle><circle cx="20" cy="21" r="1"></circle><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path></svg>`,
-    alert: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>`
-};
-
 const API_BASE = "https://bloomika-flowers.onrender.com";
-const customerTelegramId = window.Telegram?.WebApp?.initDataUnsafe?.user?.id;
+const CARD = "0000-0000-0000-0000 — ملیکا عبیدانی";
+const tg = window.Telegram?.WebApp;
+tg?.ready(); tg?.expand();
 
-const catalogSection = document.getElementById("catalog-section");
-const cartSection = document.getElementById("cart-section");
-const viewCartBtn = document.getElementById("view-cart-btn");
-const cartCountBadge = document.getElementById("cart-count");
+const $ = (s, el = document) => el.querySelector(s);
+const view = $("#view"), detail = $("#detail");
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const money = n => `${n.toLocaleString("fa-IR")} تومان`;
+const load = k => { try { return JSON.parse(localStorage.getItem(k)) || []; } catch { return []; } };
+const save = () => { try { localStorage.setItem("cart", JSON.stringify(cart)); localStorage.setItem("favs", JSON.stringify(favs)); } catch {} };
+let products = [], cart = load("cart"), favs = load("favs"), page = "home", category = "همه", current = null;
 
-viewCartBtn.addEventListener("click", function () {
-    renderCart();
+/* Press to 94%, spring back on release */
+let pressed = null;
+addEventListener("pointerdown", e => {
+  pressed = e.target.closest("button, .card");
+  if (!pressed) return;
+  pressed.style.transition = "scale 90ms ease-out";
+  pressed.style.scale = ".94";
+});
+for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () => {
+  if (!pressed) return;
+  pressed.style.transition = "scale 420ms cubic-bezier(.3, 2.2, .4, 1)";
+  pressed.style.scale = "1";
+  if (type === "pointerup") tg?.HapticFeedback?.impactOccurred("light");
+  pressed = null;
 });
 
-function escapeHtml(value) {
-    const div = document.createElement("div");
-    div.textContent = String(value);
-    return div.innerHTML;
+const media = p => `<span class="photo">${p.image_url ? `<img src="${esc(API_BASE + p.image_url)}" alt="${esc(p.name)}">` : "🌸"}</span>`;
+const card = (p, i) => `<div class="card enter" style="animation-delay:${Math.min(i, 5) * 40}ms" data-id="${p.id}" tabindex="0" role="button">
+  <button class="heart" data-fav="${p.id}" aria-label="علاقه‌مندی">${favs.includes(p.id) ? "♥" : "♡"}</button>
+  ${media(p)}<div>${esc(p.name)}</div><span class="price">${money(p.price)}</span></div>`;
+
+function render() {
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.go === page));
+  if (page === "cart") return renderCart();
+  if (page === "favs") {
+    const list = products.filter(p => favs.includes(p.id));
+    view.innerHTML = `<h1>علاقه‌مندی‌ها</h1><div class="grid">${list.map(card).join("") || "<p>هنوز چیزی ذخیره نکرده‌اید.</p>"}</div>`;
+    return;
+  }
+  const cats = ["همه", ...new Set(products.map(p => p.category))];
+  const top = products.find(p => p.featured);
+  view.innerHTML = `<h1>بلومیکا 🌷</h1>
+    <div class="chips">${cats.map(c => `<button class="chip ${c === category ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}</button>`).join("")}</div>
+    ${top ? `<button class="banner card" data-id="${top.id}"><span>پیشنهاد ما<h2>${esc(top.name)}</h2></span>${media(top)}</button>` : ""}
+    <div class="grid">${products.filter(p => category === "همه" || p.category === category).map(card).join("")}</div>`;
 }
 
-function updateCartBadge() {
-    const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
-    if (totalItems > 0) {
-        cartCountBadge.textContent = totalItems > 99 ? "99+" : totalItems;
-        cartCountBadge.hidden = false;
-    } else {
-        cartCountBadge.hidden = true;
-    }
+/* The card grows into the detail page while its photo travels with it */
+let origin = null;
+function morph(opening) {
+  if (still || !origin?.isConnected) return Promise.resolve();
+  const c = origin.getBoundingClientRect(), from = $(".photo", origin).getBoundingClientRect();
+  const photo = $(".photo", detail), to = photo.getBoundingClientRect();
+  const opts = { duration: 320, easing: "cubic-bezier(.2,.8,.2,1)", direction: opening ? "normal" : "reverse", fill: "both" };
+  photo.style.transformOrigin = "top left";
+  const a = photo.animate([{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(${from.width / to.width})` }, { transform: "none" }], opts);
+  const b = detail.animate([{ clipPath: `inset(${c.top}px ${innerWidth - c.right}px ${innerHeight - c.bottom}px ${c.left}px round 20px)` }, { clipPath: "inset(0 round 0)" }], opts);
+  return Promise.all([a.finished, b.finished]).then(() => { if (opening) { a.cancel(); b.cancel(); } });
 }
 
-/* ========================================
-   Order placement
-   Payment receipts are no longer uploaded from here — the customer sends
-   the receipt photo directly to the bot in Telegram, and the backend
-   matches it to their most recent order via customer_telegram_id. See
-   the `customer_receipt_photo` handler in backend/main.py.
-   ======================================== */
-async function placeOrder(orderData, placeOrderBtn) {
-    const originalContent = placeOrderBtn.innerHTML;
-    placeOrderBtn.disabled = true;
-    placeOrderBtn.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span> در حال ثبت سفارش...`;
+function open(p, el) {
+  current = { p, v: p.variants[0] }; origin = el;
+  detail.dataset.tint = current.v?.tint || p.tint;
+  detail.innerHTML = `<div class="stage">${media(p)}</div><div class="sheet">
+    <h1>${esc(p.name)}</h1><span>${esc(p.category)}</span><p>${esc(p.description)}</p>
+    <div class="chips">${p.variants.map((v, i) => `<button class="chip ${i ? "" : "on"}" data-variant="${v.id}">${esc(v.label)}</button>`).join("")}</div>
+    <h2 id="price">${money(current.v?.price ?? p.price)}</h2>
+    <button class="primary" data-add>افزودن به سبد</button><button data-close>بازگشت</button></div>`;
+  detail.getAnimations().forEach(a => a.cancel());
+  detail.hidden = false; detail.scrollTop = 0;
+  tg?.BackButton?.show();
+  morph(true);
+}
+async function close() {
+  detail.scrollTop = 0;
+  await morph(false);
+  detail.hidden = true; tg?.BackButton?.hide();
+}
+tg?.BackButton?.onClick(close);
 
-    try {
-        const response = await fetch(`${API_BASE}/orders/`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(orderData)
-        });
-
-        if (!response.ok) {
-            throw new Error(`Response status: ${response.status}`);
-        }
-
-        const result = await response.json();
-
-        let itemsHtml = "";
-        for (let name in result.items) {
-            itemsHtml += `<div class="cart-item"><span class="cart-item-name">${escapeHtml(name)}</span><span class="cart-item-meta">×${escapeHtml(result.items[name])}</span></div>`;
-        }
-
-        cartSection.innerHTML = `
-            <p class="order-confirmation-title">${ICONS.check} سفارش شما با کد #${escapeHtml(result.order_id)} ثبت شد</p>
-            <div class="cart-item-list">${itemsHtml}</div>
-            <div id="total-price">مبلغ قابل پرداخت: ${escapeHtml(result.total_price)} تومان</div>
-            <p>لطفاً مبلغ را به شماره کارت زیر واریز کنید:</p>
-            <div class="payment-card-number">0000-0000-0000-0000<br>ملیکا عبیدانی</div>
-            <p>سپس تصویر رسید پرداخت را <strong>همین‌جا در چت ربات</strong> ارسال کنید تا سفارش شما توسط ادمین تأیید شود.</p>
-        `;
-
-        cart = [];
-        updateCartBadge();
-
-    } catch (error) {
-        console.error(error.message);
-        placeOrderBtn.disabled = false;
-        placeOrderBtn.innerHTML = originalContent;
-        cartSection.insertAdjacentHTML("afterbegin", `<p class="field-error-msg">ثبت سفارش ناموفق بود. لطفاً دوباره تلاش کنید.</p>`);
-    }
+function renderCart(error = "") {
+  const total = cart.reduce((s, c) => s + c.price * c.qty, 0);
+  view.innerHTML = `<h1>سبد خرید</h1>` + (!cart.length ? "<p>سبد خرید خالی است.</p>" :
+    cart.map((c, i) => `<div class="row"><span>${esc(c.name)}<br>${money(c.price)}</span><span><button data-qty="${i}:1" aria-label="بیشتر">+</button>${c.qty.toLocaleString("fa-IR")}<button data-qty="${i}:-1" aria-label="کمتر">−</button></span></div>`).join("") +
+    `<h2>جمع: ${money(total)}</h2><p>${esc(error)}</p><form>
+    <input name="customer_name" placeholder="نام و نام خانوادگی" required maxlength="100">
+    <input name="address" placeholder="آدرس" required maxlength="500">
+    <input name="postal_code" placeholder="کد پستی" inputmode="numeric" required maxlength="20">
+    <input name="phone_number" placeholder="شماره تماس" type="tel" required minlength="5" maxlength="20">
+    <button class="primary">ثبت سفارش</button></form>`);
 }
 
-/* ========================================
-   Catalog loading
-   ======================================== */
-async function getData() {
-    const url = `${API_BASE}/products`;
-    try {
-        const response = await fetch(url);
-        if (!response.ok) {
-            throw new Error(`Response status: ${response.status}`);
-        }
+view.addEventListener("submit", async e => {
+  e.preventDefault();
+  const button = $("button", e.target); button.disabled = true;
+  try {
+    const res = await fetch(`${API_BASE}/orders/`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...Object.fromEntries(new FormData(e.target)), init_data: tg?.initData || "",
+        items: cart.map(c => ({ id: c.id, variant_id: c.variant_id, quantity: c.qty })) })
+    });
+    if (!res.ok) throw new Error(res.status);
+    const order = await res.json();
+    cart = []; save();
+    view.innerHTML = `<h1>سفارش #${esc(order.order_id)} ثبت شد ✅</h1><p>مبلغ: ${money(order.total_price)}</p><p>${CARD}</p><p>تصویر رسید را در چت ربات ارسال کنید.</p>`;
+  } catch { renderCart("ثبت سفارش ناموفق بود. دوباره تلاش کنید."); }
+});
 
-        const result = await response.json();
-        catalogSection.setAttribute("aria-busy", "false");
+addEventListener("click", e => {
+  const t = e.target.closest("[data-fav],[data-go],[data-cat],[data-variant],[data-add],[data-close],[data-qty],[data-id]");
+  if (!t) return;
+  const d = t.dataset;
+  if (d.fav) { const id = +d.fav; favs = favs.includes(id) ? favs.filter(x => x !== id) : [...favs, id]; t.textContent = favs.includes(id) ? "♥" : "♡"; save(); if (page === "favs") render(); }
+  else if (d.go) { page = d.go; detail.hidden = true; tg?.BackButton?.hide(); render(); }
+  else if (d.cat) { category = d.cat; render(); }
+  else if (d.variant) {
+    current.v = current.p.variants.find(v => v.id === +d.variant);
+    detail.querySelectorAll("[data-variant]").forEach(b => b.classList.toggle("on", b === t));
+    detail.dataset.tint = current.v.tint || current.p.tint;
+    $("#price").textContent = money(current.v.price);
+  }
+  else if ("add" in d) {
+    const { p, v } = current, variant_id = v?.id ?? null;
+    const found = cart.find(c => c.id === p.id && c.variant_id === variant_id);
+    if (found) found.qty = Math.min(found.qty + 1, 99);
+    else cart.push({ id: p.id, variant_id, name: v ? `${p.name} - ${v.label}` : p.name, price: v?.price ?? p.price, qty: 1 });
+    save(); t.textContent = "اضافه شد ✓";
+    tg?.HapticFeedback?.notificationOccurred("success");
+  }
+  else if ("close" in d) close();
+  else if (d.qty) { const [i, n] = d.qty.split(":").map(Number); cart[i].qty = Math.min(cart[i].qty + n, 99); if (cart[i].qty < 1) cart.splice(i, 1); save(); renderCart(); }
+  else if (d.id) open(products.find(p => p.id === +d.id), t);
+});
+addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches(".card")) e.target.click(); });
 
-        if (!result.length) {
-            catalogSection.innerHTML = `
-                <div class="empty-state">
-                    ${ICONS.flower}
-                    <p>در حال حاضر محصولی موجود نیست. بعداً دوباره سر بزنید!</p>
-                </div>`;
-            return;
-        }
-
-        let html = "";
-        for (let item of result) {
-            const media = item.image_url
-                ? `<img class="product-photo" src="${escapeHtml(API_BASE + item.image_url)}" alt="${escapeHtml(item.name)}" loading="lazy">`
-                : `<div class="product-icon">${ICONS.flower}</div>`;
-            html += `
-                <div class="product-card">
-                    ${media}
-                    <span class="product-name">${escapeHtml(item.name)}</span>
-                    <span class="price">${escapeHtml(item.price)} تومان</span>
-                    <button type="button" class="add-to-cart-btn" data-id="${item.id}">افزودن به سبد</button>
-                </div>`;
-        }
-
-        catalogSection.innerHTML = html;
-
-        const buttons = document.querySelectorAll(".add-to-cart-btn");
-        for (let button of buttons) {
-            button.addEventListener("click", function () {
-                const productID = Number(button.dataset.id);
-
-                const existingItem = cart.find(cartItem => cartItem.id === productID);
-                if (existingItem) {
-                    existingItem.quantity += 1;
-                } else {
-                    const product = result.find(p => p.id === productID);
-                    cart.push({ id: productID, name: product.name, price: product.price, quantity: 1 });
-                }
-
-                updateCartBadge();
-
-                const originalLabel = button.textContent;
-                button.classList.add("just-added");
-                button.textContent = "اضافه شد";
-                setTimeout(() => {
-                    button.classList.remove("just-added");
-                    button.textContent = originalLabel;
-                }, 900);
-            });
-        }
-
-    } catch (error) {
-        console.error(error.message);
-        catalogSection.setAttribute("aria-busy", "false");
-        catalogSection.innerHTML = `
-            <div class="error-state">
-                ${ICONS.alert}
-                <p>خطا در بارگذاری محصولات. اتصال اینترنت خود را بررسی و دوباره تلاش کنید.</p>
-                <button type="button" id="retry-load-btn">تلاش دوباره</button>
-            </div>`;
-        const retryBtn = document.getElementById("retry-load-btn");
-        if (retryBtn) {
-            retryBtn.addEventListener("click", () => {
-                catalogSection.setAttribute("aria-busy", "true");
-                catalogSection.innerHTML = `
-                    <div class="loading-state">
-                        <span class="spinner" aria-hidden="true"></span>
-                        <p>در حال بارگذاری محصولات...</p>
-                    </div>`;
-                getData();
-            });
-        }
-    }
+async function start() {
+  view.innerHTML = `<div class="grid">${'<div class="skeleton"></div>'.repeat(4)}</div>`;
+  try {
+    const res = await fetch(`${API_BASE}/products`);
+    if (!res.ok) throw new Error(res.status);
+    products = await res.json();
+    // Drop removed items and refresh saved prices
+    cart = cart.flatMap(c => {
+      const p = products.find(x => x.id === c.id), v = p?.variants.find(x => x.id === c.variant_id);
+      return p && (p.variants.length ? v : c.variant_id === null) ? [{ ...c, price: v?.price ?? p.price }] : [];
+    });
+    render();
+  } catch { view.innerHTML = `<p>خطا در بارگذاری.</p><button class="primary" onclick="start()">تلاش دوباره</button>`; }
 }
-getData();
-
-/* ========================================
-   Cart rendering
-   ======================================== */
-function renderCart() {
-    try {
-        catalogSection.style.display = "none";
-        cartSection.style.display = "block";
-
-        if (cart.length === 0) {
-            cartSection.innerHTML = `
-                <button type="button" id="back-to-catalog-btn">${ICONS.backArrow} بازگشت به فروشگاه</button>
-                <div class="empty-state">
-                    ${ICONS.emptyCart}
-                    <p>سبد خرید شما خالی است.</p>
-                </div>`;
-        } else {
-            let totalPrice = 0;
-            let html = `<button type="button" id="back-to-catalog-btn">${ICONS.backArrow} بازگشت به فروشگاه</button>`;
-            for (let item of cart) {
-                totalPrice += item.quantity * item.price;
-                html += `<div class="cart-item"><span class="cart-item-name">${escapeHtml(item.name)}</span><span class="cart-item-meta">${escapeHtml(item.price)} تومان × ${escapeHtml(item.quantity)}</span></div>`;
-            }
-
-            html += `<div id="total-price">مبلغ کل: ${escapeHtml(totalPrice)} تومان</div>`;
-            html += `
-                <form id="checkout-form">
-                    <div class="field"><label for="name">نام و نام خانوادگی</label><input type="text" id="name" required /></div>
-                    <div class="field"><label for="address">آدرس</label><input type="text" id="address" required /></div>
-                    <div class="field"><label for="postal-code">کد پستی</label><input type="text" id="postal-code" inputmode="numeric" required /></div>
-                    <div class="field"><label for="phone-number">شماره تماس</label><input type="tel" id="phone-number" inputmode="tel" required /></div>
-                    <button type="submit" id="place-order-btn">ثبت سفارش</button>
-                </form>`;
-
-            cartSection.innerHTML = html;
-
-            const checkoutForm = document.getElementById("checkout-form");
-            checkoutForm.addEventListener("submit", function (event) {
-                event.preventDefault();
-
-                const fields = [
-                    ["name", "customer_name"],
-                    ["address", "address"],
-                    ["postal-code", "postal_code"],
-                    ["phone-number", "phone_number"]
-                ];
-
-                let hasError = false;
-                const values = {};
-                for (const [fieldId, key] of fields) {
-                    const input = document.getElementById(fieldId);
-                    const value = input.value.trim();
-                    input.classList.toggle("field-error", value === "");
-                    if (value === "") hasError = true;
-                    values[key] = value;
-                }
-                if (hasError) return;
-
-                const items = cart.reduce((acc, item) => {
-                    acc[item.name] = item.quantity;
-                    return acc;
-                }, {});
-
-                const orderData = {
-                    customer_telegram_id: String(customerTelegramId),
-                    customer_name: values.customer_name,
-                    address: values.address,
-                    postal_code: values.postal_code,
-                    phone_number: values.phone_number,
-                    items: items,
-                    total_price: totalPrice
-                };
-
-                placeOrder(orderData, document.getElementById("place-order-btn"));
-            });
-        }
-
-        const backToCatalog = document.getElementById("back-to-catalog-btn");
-        backToCatalog.addEventListener("click", function () {
-            catalogSection.style.display = "";
-            cartSection.style.display = "none";
-        });
-
-    } catch (error) {
-        console.error(error.message);
-    }
-}
+start();

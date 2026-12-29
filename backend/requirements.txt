@@ -29,3 +29,5 @@ typing-inspection==0.4.4
 typing_extensions==4.16.0
 uvicorn==0.52.4
 yarl==1.24.5
+sqlalchemy==2.1.10
+sqladmin[full]==0.34.0

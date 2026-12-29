@@ -38,12 +38,14 @@ function render() {
   if (page === "cart") return renderCart();
   if (page === "favs") {
     const list = products.filter(p => favs.includes(p.id));
-    view.innerHTML = `<h1>علاقه‌مندی‌ها</h1><div class="grid">${list.map(card).join("") || "<p>هنوز چیزی ذخیره نکرده‌اید.</p>"}</div>`;
+    view.innerHTML = `<h1>علاقه‌مندی‌ها</h1><div class="grid">${list.map(card).join("") || "<p>اول یه چیزی لایک کن :)</p>"}</div>`;
     return;
   }
   const cats = ["همه", ...new Set(products.map(p => p.category))];
   const top = products.find(p => p.featured);
-  view.innerHTML = `<h1>بلومیکا 🌷</h1>
+  view.innerHTML = `<div class="brand">
+    <img class="brand-logo" src="logo.png" alt="Bloomika logo">
+    <h1 class="brand-title">Bloomika</h1></div>
     <div class="chips">${cats.map(c => `<button class="chip ${c === category ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}</button>`).join("")}</div>
     ${top ? `<button class="banner card" data-id="${top.id}"><span>پیشنهاد ما<h2>${esc(top.name)}</h2></span>${media(top)}</button>` : ""}
     <div class="grid">${products.filter(p => category === "همه" || p.category === category).map(card).join("")}</div>`;

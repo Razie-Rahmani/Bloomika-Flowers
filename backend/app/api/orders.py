@@ -4,10 +4,10 @@ import time
 from aiogram.utils.web_app import safe_parse_webapp_init_data
 from fastapi import APIRouter, Depends, HTTPException
 
-from ..models import Order, StatusUpdate
+from ..models import Order, StatusUpdate, Who
 from ..deps import verify_admin_token
 from .. import db
-from ..catalog import COLORS, SINGLE
+from ..catalog import CARD, COLORS, SINGLE, pay_text
 from ..config import BOT_TOKEN
 from ..bot.notifs import update_order_status_and_notify
 
@@ -57,7 +57,7 @@ def create_order(order: Order):
         if name in items:
             name = f"{name} (#{variant_id or product_id})"
         items[name] = quantity
-        lines.append({"name": name, "unit_price": price, "quantity": quantity})
+        lines.append({"name": name, "unit_price": price, "quantity": quantity, "product_id": product_id})
         total += price * quantity
 
     order_id = db.create_order(
@@ -66,6 +66,20 @@ def create_order(order: Order):
     )
     return {"order_id": order_id, "status": db.STATUS_PENDING_PAYMENT,
             "items": items, "total_price": total}
+
+
+@router.post("/orders/mine")
+def my_orders(who: Who):
+    keys = ("id", "status", "total_price", "lines", "created_at")
+    return [{**{k: o[k] for k in keys}, "card": CARD, "pay_text": pay_text(o["id"])}
+            for o in db.list_customer_orders(_customer_id(who.init_data), limit=20)]
+
+
+@router.post("/orders/{order_id}/pay")
+def pay(order_id: int, who: Who):
+    if not db.choose_for_payment(order_id, _customer_id(who.init_data)):
+        raise HTTPException(status_code=409, detail="This order can't be paid")
+    return {"ok": True}
 
 
 @router.get("/orders", dependencies=[Depends(verify_admin_token)])

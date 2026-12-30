@@ -1,5 +1,4 @@
 const API_BASE = "https://bloomika-flowers.onrender.com";
-const CARD = "6219-8614-0494-6666 — ملیکا عبیدانی";
 const tg = window.Telegram?.WebApp;
 tg?.ready(); tg?.expand();
 const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
@@ -12,7 +11,7 @@ const esc = v => String(v ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const money = n => `${n.toLocaleString("fa-IR")} تومان`;
 const load = k => { try { return JSON.parse(localStorage.getItem(k)) || []; } catch { return []; } };
 const save = () => { try { localStorage.setItem("cart", JSON.stringify(cart)); localStorage.setItem("favs", JSON.stringify(favs)); } catch {} };
-let products = [], cart = load("cart"), favs = load("favs"), page = "home", category = "همه", current = null;
+let products = [], cart = load("cart"), favs = load("favs"), page = "home", category = "همه", current = null, orders = [], ordersError = "";
 
 /* Press to 94%, spring back on release */
 let pressed = null;
@@ -32,28 +31,32 @@ for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () => 
 
 const HEART = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20S4 15 4 9a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 6-8 11-8 11Z"/></svg>`;
 const media = p => `<span class="photo">${p.image_url ? `<img src="${esc(API_BASE + p.image_url)}" alt="${esc(p.name)}" loading="lazy">` : `<img class="blank" src="assets/brand/bloomika-logo.svg" alt="">`}</span>`;
-const card = (p, i) => `<div class="card enter" style="animation-delay:${Math.min(i, 5) * 40}ms" data-id="${p.id}" tabindex="0" role="button">
+const card = (p, i) => `<div class="card enter" style="--i:${Math.min(i, 8)}" data-id="${p.id}" tabindex="0" role="button">
   <button class="heart ${favs.includes(p.id) ? "on" : ""}" aria-pressed="${favs.includes(p.id)}" data-fav="${p.id}" aria-label="علاقه‌مندی">${HEART}</button>
   ${media(p)}<div>${esc(p.name)}</div><span class="price">${money(p.price)}</span></div>`;
+const FORMS = ["دسته گل", "تک شاخه"];
+const has = (p, form) => form === "همه" || (p.variants || []).some(v => v.label === form);
 
 const empty = text => `<div class="empty"><p>${text}</p><button class="primary" data-go="home">دیدن گل‌ها</button></div>`;
+
 
 function render() {
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.go === page));
   if (page === "cart") return renderCart();
+  if (page === "account") return renderAccount();
   if (page === "favs") {
     const list = products.filter(p => favs.includes(p.id));
-    view.innerHTML = `<h1>علاقه‌مندی‌ها</h1><div class="grid">${list.map(card).join("") || ""}</div>${list.length ? "" : empty("اول یه چیزی لایک کن :)")}`;
+    view.innerHTML = `<h1>علاقه‌مندی‌ها</h1><div class="grid">${list.map(card).join("")}</div>${list.length ? "" : empty("اول یه چیزی لایک کن :)")}`;
     return;
   }
-  const cats = ["همه", ...new Set(products.map(p => p.category))];
+  const cats = ["همه", ...new Set([...FORMS, ...products.flatMap(p => (p.variants || []).map(v => v.label))])];
   const top = products.find(p => p.featured);
   view.innerHTML = `<div class="brand">
     <img class="brand-logo" src="assets/brand/bloomika-logo.svg" alt="Bloomika logo">
     <h1 class="brand-title">Bloomika</h1></div>
     <div class="chips">${cats.map(c => `<button class="chip ${c === category ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}</button>`).join("")}</div>
     ${top ? `<button class="banner card" data-id="${top.id}"><span>پیشنهاد ما<h2>${esc(top.name)}</h2></span>${media(top)}</button>` : ""}
-    <div class="grid">${products.filter(p => category === "همه" || p.category === category).map(card).join("")}</div>`;
+    <div class="grid">${products.filter(p => has(p, category)).map(card).join("")}</div>`;
 }
 
 /* The card grows into the detail page while its photo travels with it */
@@ -85,23 +88,81 @@ function paintColors() {
   detail.dataset.tint = current.colors.length > 1 ? "mixed" : current.colors[0] || "neutral";
 }
 
-function open(p, el) {
-  current = { p, v: p.variants[0], colors: p.colors.slice(0, 1) }; origin = el;
-  detail.innerHTML = `<div class="stage">${media(p)}</div><div class="sheet">
-    <h1>${esc(p.name)}</h1><span>${esc(p.category)}</span><p>${esc(p.description)}</p>
-    <div class="chips">${p.variants.map((v, i) => `<button class="chip ${i ? "" : "on"}" data-variant="${v.id}">${esc(v.label)}</button>`).join("")}</div>
-    <div class="chips">${p.colors.map(c => `<button class="chip" data-color="${c}">${COLORS[c]}</button>`).join("")}</div>
-    <h2 id="price">${money(current.v?.price ?? p.price)}</h2>
-    <button class="primary" data-add>افزودن به سبد</button><button data-close>بازگشت</button></div>`;
+const STATUS = { pending_payment: "در انتظار پرداخت", pending_confirmation: "در حال بررسی پرداخت", confirmed: "در حال آماده‌سازی", rejected: "رسید رد شد", delivered: "تحویل شده" };
+const unpaid = o => o.status === "pending_payment" || o.status === "rejected";
+const linePhoto = x => media({ name: x.name, image_url: products.find(p => p.id === x.product_id)?.image_url });
+
+/* Fill the detail page, stagger its parts, then grow it out of the tapped card */
+function show(html, el) {
   detail.getAnimations().forEach(a => a.cancel());
+  detail.innerHTML = html; origin = el;
+  detail.querySelectorAll(".sheet > *").forEach((n, i) => { n.classList.add("enter"); n.style.setProperty("--i", i + 3); });
   detail.hidden = false; detail.scrollTop = 0;
   tg?.BackButton?.show();
-  paintColors();
   morph(true);
 }
+
+function open(p, el) {
+  const variants = [...(p.variants || [])].sort((a, b) => FORMS.indexOf(a.label) - FORMS.indexOf(b.label));
+  const colors = p.colors || [];
+  current = { p: { ...p, variants }, v: variants[0], colors: colors.slice(0, 1) };
+  show(`<div class="stage">${media(p)}</div><div class="sheet">
+    <div class="title"><h1>${esc(p.name)}</h1><h2 id="price">${money(current.v?.price ?? p.price)}</h2></div>
+    ${variants.length ? `<div class="segment">${variants.map((v, i) => `<button class="${i ? "" : "on"}" data-variant="${v.id}">${esc(v.label)}</button>`).join("")}</div>` : ""}
+    ${colors.length ? `<div>رنگ‌ها<div class="swatches">${colors.map(c => `<button data-color="${c}" aria-label="${COLORS[c]}" title="${COLORS[c]}"></button>`).join("")}</div></div>` : ""}
+    <div><h2>توضیحات</h2><p>${esc(p.description)}</p></div>
+    <button class="primary" data-add>افزودن به سبد</button><button data-close>بازگشت</button></div>`, el);
+  paintColors();
+}
+
+const orderCard = (o, i) => `<div class="order card enter" style="--i:${i}" data-order="${o.id}" tabindex="0" role="button">
+  ${linePhoto(o.lines[0] || {})}<div><b>${o.lines.map(x => esc(x.name)).join("، ")}</b>
+  <div>${money(o.total_price)}</div><span class="status">${STATUS[o.status] || esc(o.status)}</span></div>
+  ${unpaid(o) ? `<button class="pay" data-pay="${o.id}">پرداخت</button>` : ""}</div>`;
+
+const lines = o => o.lines.map(x => `<div class="order">${linePhoto(x)}<div><b>${esc(x.name)}</b>
+  <div>${x.quantity.toLocaleString("fa-IR")} × ${money(x.unit_price)}</div></div></div>`).join("");
+
+const sheet = (o, body) => `<div class="stage">${linePhoto(o.lines[0] || {})}</div><div class="sheet">
+  <h1>سفارش #${o.id}</h1><span class="status">${STATUS[o.status] || esc(o.status)}</span>${lines(o)}
+  <h2>جمع: ${money(o.total_price)}</h2>${body}<button data-close>بازگشت</button></div>`;
+
+const showOrder = (o, el) => show(sheet(o, unpaid(o) ? `<button class="pay" data-pay="${o.id}">پرداخت</button>` : ""), el);
+
+async function post(path) {
+  const res = await fetch(API_BASE + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ init_data: tg?.initData || "" }) });
+  if (!res.ok) throw res.status;
+  return res.json();
+}
+async function loadOrders() {
+  try { orders = await post("/orders/mine"); ordersError = ""; }
+  catch (status) { ordersError = status === 401 ? "برای دیدن سفارش‌ها، فروشگاه را از داخل ربات باز کنید." : "سفارش‌ها بارگذاری نشد."; }
+}
+async function showPay(id, el) {
+  try {
+    await post(`/orders/${id}/pay`);
+    const o = orders.find(x => x.id === id);
+    show(sheet(o, `<p class="bank">${esc(o.card)}</p><p class="note">${esc(o.pay_text)}</p>`), el);
+  } catch { tg?.showAlert?.("پرداخت باز نشد. دوباره تلاش کنید."); }
+}
+
+async function renderAccount() {
+  const paint = body => { view.innerHTML = `<h1>سلام، ${esc(tg?.initDataUnsafe?.user?.first_name || "دوست عزیز")}!</h1><h2>آخرین سفارش</h2>${body}`; };
+  paint('<div class="skeleton"></div>');
+  await loadOrders();
+  if (page === "account") paint(ordersError || (orders[0] ? orderCard(orders[0], 0) : "هنوز سفارشی ندارید."));
+}
+async function pastOrders() {
+  await loadOrders();
+  const box = $("#past");
+  if (box) box.innerHTML = ordersError || (orders.length ? `<h2>سفارش‌های قبلی</h2>${orders.map(orderCard).join("")}` : "");
+}
+
+/* Back: shrink into the card it came from */
 async function close() {
   detail.scrollTop = 0;
   await morph(false);
+  if (page === "cart" || page === "account") render();
   detail.hidden = true; tg?.BackButton?.hide();
 }
 tg?.BackButton?.onClick(close);
@@ -121,7 +182,8 @@ function renderCart(error = "") {
     ${field("address", "آدرس", 'maxlength="500" autocomplete="street-address"')}
     ${field("postal_code", "کد پستی", 'maxlength="20" inputmode="numeric" autocomplete="postal-code"')}
     ${field("phone_number", "شماره تماس", 'type="tel" minlength="5" maxlength="20" autocomplete="tel"')}
-    <button class="primary">ثبت سفارش</button></form>`);
+    <button class="primary">ثبت سفارش</button></form>`) + `<div id="past"></div>`;
+  pastOrders();
 }
 
 view.addEventListener("submit", async e => {
@@ -136,7 +198,8 @@ view.addEventListener("submit", async e => {
     if (!res.ok) throw res.status;
     const order = await res.json();
     cart = []; save(); badge(); scrollTo(0, 0);
-    view.innerHTML = `<h1>سفارش #${esc(order.order_id)} ثبت شد</h1><p>مبلغ: ${money(order.total_price)}</p><p>${CARD}</p><p>تصویر رسید را در چت ربات ارسال کنید.</p>`;
+    page = "account"; await renderAccount();
+    showPay(order.order_id, null);
   } catch (status) {
     renderCart(status === 401 ? "فروشگاه را ببندید و دوباره از داخل ربات باز کنید."
       : status === 400 ? "یکی از گزینه‌ها دیگر موجود نیست. آن را از سبد حذف کنید."
@@ -146,10 +209,12 @@ view.addEventListener("submit", async e => {
 });
 
 addEventListener("click", e => {
-  const t = e.target.closest("[data-fav],[data-go],[data-cat],[data-variant],[data-color],[data-add],[data-close],[data-qty],[data-id]");
+  const t = e.target.closest("[data-fav],[data-go],[data-cat],[data-variant],[data-color],[data-add],[data-close],[data-qty],[data-pay],[data-order],[data-id]");
   if (!t) return;
   const d = t.dataset;
   if (d.fav) { const id = +d.fav; favs = favs.includes(id) ? favs.filter(x => x !== id) : [...favs, id]; t.classList.toggle("on", favs.includes(id)); t.setAttribute("aria-pressed", favs.includes(id)); save(); if (page === "favs") render(); }
+  else if (d.pay) showPay(+d.pay, t.closest(".card"));
+  else if (d.order) showOrder(orders.find(o => o.id === +d.order), t);
   else if (d.go) { page = d.go; detail.hidden = true; tg?.BackButton?.hide(); render(); scrollTo(0, 0); }
   else if (d.cat) { category = d.cat; render(); }
   else if (d.variant) {

@@ -133,12 +133,16 @@ def create_order(customer_telegram_id: str, customer_name: str, address: str,
                       total_price=total_price, lines=[OrderItem(**line) for line in lines])
         s.add(order)
         s.flush()
-        return order.id
+        order_id = order.id
+    choose_for_payment(order_id, customer_telegram_id)
+    return order_id
 
 
 def _order(o: Order) -> dict:
     data = {c.name: getattr(o, c.name) for c in Order.__table__.columns}
     data["items"] = {line.name: line.quantity for line in o.lines}
+    data["lines"] = [{"name": x.name, "unit_price": x.unit_price, "quantity": x.quantity,
+                      "product_id": x.product_id} for x in o.lines]
     return data
 
 
@@ -161,7 +165,24 @@ def list_customer_orders(customer_telegram_id: str, limit: int = 5):
     return _orders(Order.customer_telegram_id == customer_telegram_id, limit=limit)
 
 
+def choose_for_payment(order_id: int, customer_telegram_id: str) -> dict | None:
+    """The customer's next photo is the receipt of this order."""
+    order = get_order(order_id)
+    if (not order or order["customer_telegram_id"] != customer_telegram_id
+            or order["status"] not in (STATUS_PENDING_PAYMENT, STATUS_REJECTED)):
+        return None
+    with Session.begin() as s:
+        s.execute(update(Order).where(Order.customer_telegram_id == customer_telegram_id)
+                  .values(awaiting_receipt=False))
+        s.execute(update(Order).where(Order.id == order_id).values(awaiting_receipt=True))
+    return order
+
+
 def get_latest_pending_payment_order(customer_telegram_id: str):
+    chosen = _orders(Order.customer_telegram_id == customer_telegram_id, Order.awaiting_receipt,
+                     Order.status.in_([STATUS_PENDING_PAYMENT, STATUS_REJECTED]), limit=1)
+    if chosen:
+        return chosen[0]
     found = _orders(Order.customer_telegram_id == customer_telegram_id,
                     Order.status.in_([STATUS_PENDING_PAYMENT, STATUS_REJECTED]), limit=1)
     return found[0] if found else None

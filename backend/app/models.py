@@ -36,3 +36,7 @@ class Order(BaseModel):
 
 class StatusUpdate(BaseModel):
     status: Literal["confirmed", "rejected", "delivered"]
+
+
+class Who(BaseModel):
+    init_data: str

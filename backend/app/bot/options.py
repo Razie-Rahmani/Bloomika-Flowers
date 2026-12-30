@@ -5,11 +5,12 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from .. import db
-from ..catalog import BOUQUET, COLORS, SINGLE
+from ..catalog import COLORS
+from ..catalog import FORMS as FORM_NAMES
 from ..config import ADMIN_ID
 from .setup import dp
 
-FORMS = {"s": SINGLE, "b": BOUQUET}
+FORMS = {str(i): name for i, name in enumerate(FORM_NAMES)}
 
 
 class Options(StatesGroup):

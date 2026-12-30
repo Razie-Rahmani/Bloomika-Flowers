@@ -1,0 +1,525 @@
+diff --git a/backend/app/api/orders.py b/backend/app/api/orders.py
+index e24b705..f694b66 100644
+--- a/backend/app/api/orders.py
++++ b/backend/app/api/orders.py
+@@ -4,10 +4,10 @@ import time
+ from aiogram.utils.web_app import safe_parse_webapp_init_data
+ from fastapi import APIRouter, Depends, HTTPException
+ 
+-from ..models import Order, StatusUpdate
++from ..models import Order, StatusUpdate, Who
+ from ..deps import verify_admin_token
+ from .. import db
+-from ..catalog import COLORS, SINGLE
++from ..catalog import CARD, COLORS, SINGLE, pay_text
+ from ..config import BOT_TOKEN
+ from ..bot.notifs import update_order_status_and_notify
+ 
+@@ -57,7 +57,7 @@ def create_order(order: Order):
+         if name in items:
+             name = f"{name} (#{variant_id or product_id})"
+         items[name] = quantity
+-        lines.append({"name": name, "unit_price": price, "quantity": quantity})
++        lines.append({"name": name, "unit_price": price, "quantity": quantity, "product_id": product_id})
+         total += price * quantity
+ 
+     order_id = db.create_order(
+@@ -68,6 +68,20 @@ def create_order(order: Order):
+             "items": items, "total_price": total}
+ 
+ 
++@router.post("/orders/mine")
++def my_orders(who: Who):
++    keys = ("id", "status", "total_price", "lines", "created_at")
++    return [{**{k: o[k] for k in keys}, "card": CARD, "pay_text": pay_text(o["id"])}
++            for o in db.list_customer_orders(_customer_id(who.init_data), limit=20)]
++
++
++@router.post("/orders/{order_id}/pay")
++def pay(order_id: int, who: Who):
++    if not db.choose_for_payment(order_id, _customer_id(who.init_data)):
++        raise HTTPException(status_code=409, detail="This order can't be paid")
++    return {"ok": True}
++
++
+ @router.get("/orders", dependencies=[Depends(verify_admin_token)])
+ def list_orders():
+     return db.list_orders()
+diff --git a/backend/app/bot/customer.py b/backend/app/bot/customer.py
+index 6b16d3c..bb4cfed 100644
+--- a/backend/app/bot/customer.py
++++ b/backend/app/bot/customer.py
+@@ -10,9 +10,10 @@ from io import BytesIO
+ from aiogram import F
+ from aiogram.filters import Command
+ from aiogram.fsm.context import FSMContext
+-from aiogram.types import Message, CallbackQuery
++from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
+ 
+ from .. import db
++from ..catalog import CARD, pay_text
+ from ..config import ADMIN_ID, SHOP_NAME
+ from .setup import bot, dp
+ from .keyboards import admin_menu_keyboard, customer_main_menu_keyboard, faq_menu_keyboard
+@@ -36,11 +37,42 @@ async def cancel(message: Message, state: FSMContext):
+     await message.answer("لغو شد. برای منو /start را بفرستید.")
+ 
+ 
++async def send_orders(message: Message, user_id: int):
++    orders = db.list_customer_orders(str(user_id), limit=10)
++    if not orders:
++        await message.answer("هنوز سفارشی ندارید.")
++    for o in orders:  # newest first
++        items = "\n".join(f"• {x['name']} × {x['quantity']}: {x['unit_price']:,}" for x in o["lines"])
++        unpaid = o["status"] in (db.STATUS_PENDING_PAYMENT, db.STATUS_REJECTED)
++        button = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
++            text="💳 پرداخت", callback_data=f"pay_{o['id']}")]]) if unpaid else None
++        await message.answer(
++            f"سفارش #{o['id']}\n{items}\nجمع: {o['total_price']:,} تومان\n"
++            f"وضعیت: {STATUS_LABELS.get(o['status'], o['status'])}", reply_markup=button)
++
++
+ @dp.message(Command("myorders"))
+ async def my_orders(message: Message):
+-    orders = db.list_customer_orders(str(message.from_user.id))
+-    lines = [f"#{o['id']}: {o['total_price']:,} ({STATUS_LABELS.get(o['status'], o['status'])})" for o in orders]
+-    await message.answer("\n".join(lines) or "هنوز سفارشی ندارید.")
++    await send_orders(message, message.from_user.id)
++
++
++@dp.callback_query(F.data == "my_orders")
++async def my_orders_button(callback: CallbackQuery):
++    await send_orders(callback.message, callback.from_user.id)
++    await callback.answer()
++
++
++@dp.callback_query(F.data.startswith("pay_"))
++async def pay(callback: CallbackQuery):
++    order = db.choose_for_payment(int(callback.data[4:]), str(callback.from_user.id))
++    if not order:
++        await callback.answer("این سفارش قابل پرداخت نیست.", show_alert=True)
++        return
++    items = "\n".join(f"• {x['name']} × {x['quantity']}: {x['unit_price'] * x['quantity']:,}" for x in order["lines"])
++    await callback.message.answer(
++        f"رسید سفارش #{order['id']}\n{items}\nجمع: {order['total_price']:,} تومان\n\n"
++        f"کارت: {CARD}\n\n{pay_text(order['id'])}")
++    await callback.answer()
+ 
+ 
+ @dp.callback_query(F.data == "faq_menu")
+diff --git a/backend/app/bot/keyboards.py b/backend/app/bot/keyboards.py
+index 6e3fdd3..9e339a9 100644
+--- a/backend/app/bot/keyboards.py
++++ b/backend/app/bot/keyboards.py
+@@ -19,6 +19,7 @@ def admin_menu_keyboard() -> InlineKeyboardMarkup:
+ 
+ def customer_main_menu_keyboard() -> InlineKeyboardMarkup:
+     return InlineKeyboardMarkup(inline_keyboard=[
++        [InlineKeyboardButton(text="سفارش‌های من", callback_data="my_orders")],
+         [InlineKeyboardButton(text="سؤالات متداول", callback_data="faq_menu")],
+         [InlineKeyboardButton(text="تماس با ما", callback_data="contact_us")],
+         [InlineKeyboardButton(text="ورود به فروشگاه 🌸", web_app=WebAppInfo(url=SHOP_FRONTEND_URL))],
+diff --git a/backend/app/bot/notifs.py b/backend/app/bot/notifs.py
+index 9c13459..500f9b2 100644
+--- a/backend/app/bot/notifs.py
++++ b/backend/app/bot/notifs.py
+@@ -25,7 +25,7 @@ STATUS_MESSAGES = {
+ STATUS_LABELS = {
+     db.STATUS_PENDING_PAYMENT: "در انتظار پرداخت",
+     db.STATUS_PENDING_CONFIRMATION: "در حال بررسی",
+-    db.STATUS_CONFIRMED: "تأیید شده",
++    db.STATUS_CONFIRMED: "در حال آماده‌سازی",
+     db.STATUS_REJECTED: "رد شده",
+     db.STATUS_DELIVERED: "تحویل شده",
+ }
+diff --git a/backend/app/bot/options.py b/backend/app/bot/options.py
+index c6323eb..e3c7ba9 100644
+--- a/backend/app/bot/options.py
++++ b/backend/app/bot/options.py
+@@ -5,11 +5,12 @@ from aiogram.fsm.state import State, StatesGroup
+ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+ 
+ from .. import db
+-from ..catalog import BOUQUET, COLORS, SINGLE
++from ..catalog import COLORS
++from ..catalog import FORMS as FORM_NAMES
+ from ..config import ADMIN_ID
+ from .setup import dp
+ 
+-FORMS = {"s": SINGLE, "b": BOUQUET}
++FORMS = {str(i): name for i, name in enumerate(FORM_NAMES)}
+ 
+ 
+ class Options(StatesGroup):
+diff --git a/backend/app/catalog.py b/backend/app/catalog.py
+index cf6ba0a..65ea327 100644
+--- a/backend/app/catalog.py
++++ b/backend/app/catalog.py
+@@ -2,3 +2,14 @@
+ COLORS = {"red": "قرمز", "pink": "صورتی", "white": "سفید", "yellow": "زرد",
+           "blue": "آبی", "purple": "بنفش", "mixed": "ترکیبی"}
+ SINGLE, BOUQUET = "تک شاخه", "دسته گل"
++
++# Home-page filters and the admin's price buttons come from this list.
++# To add a category, add its name here.
++FORMS = [BOUQUET, SINGLE]
++CARD = "6219-8614-0494-6666 — ملیکا عبیدانی"
++SUPPORT = "@AngoloSoka"
++
++
++def pay_text(order_id):
++    return (f"عکس بعدی که در چت ربات می‌فرستید، رسید سفارش #{order_id} خواهد بود.\n"
++            f"بعد از تأیید به شما خبر می‌دهم :)\nاگر کمک لازم داشتید: {SUPPORT}")
+diff --git a/backend/app/db.py b/backend/app/db.py
+index ec97c9a..77b6c3b 100644
+--- a/backend/app/db.py
++++ b/backend/app/db.py
+@@ -133,12 +133,16 @@ def create_order(customer_telegram_id: str, customer_name: str, address: str,
+                       total_price=total_price, lines=[OrderItem(**line) for line in lines])
+         s.add(order)
+         s.flush()
+-        return order.id
++        order_id = order.id
++    choose_for_payment(order_id, customer_telegram_id)
++    return order_id
+ 
+ 
+ def _order(o: Order) -> dict:
+     data = {c.name: getattr(o, c.name) for c in Order.__table__.columns}
+     data["items"] = {line.name: line.quantity for line in o.lines}
++    data["lines"] = [{"name": x.name, "unit_price": x.unit_price, "quantity": x.quantity,
++                      "product_id": x.product_id} for x in o.lines]
+     return data
+ 
+ 
+@@ -161,7 +165,24 @@ def list_customer_orders(customer_telegram_id: str, limit: int = 5):
+     return _orders(Order.customer_telegram_id == customer_telegram_id, limit=limit)
+ 
+ 
++def choose_for_payment(order_id: int, customer_telegram_id: str) -> dict | None:
++    """The customer's next photo is the receipt of this order."""
++    order = get_order(order_id)
++    if (not order or order["customer_telegram_id"] != customer_telegram_id
++            or order["status"] not in (STATUS_PENDING_PAYMENT, STATUS_REJECTED)):
++        return None
++    with Session.begin() as s:
++        s.execute(update(Order).where(Order.customer_telegram_id == customer_telegram_id)
++                  .values(awaiting_receipt=False))
++        s.execute(update(Order).where(Order.id == order_id).values(awaiting_receipt=True))
++    return order
++
++
+ def get_latest_pending_payment_order(customer_telegram_id: str):
++    chosen = _orders(Order.customer_telegram_id == customer_telegram_id, Order.awaiting_receipt,
++                     Order.status.in_([STATUS_PENDING_PAYMENT, STATUS_REJECTED]), limit=1)
++    if chosen:
++        return chosen[0]
+     found = _orders(Order.customer_telegram_id == customer_telegram_id,
+                     Order.status.in_([STATUS_PENDING_PAYMENT, STATUS_REJECTED]), limit=1)
+     return found[0] if found else None
+diff --git a/backend/app/models.py b/backend/app/models.py
+index d6f8e34..0af7f0e 100644
+--- a/backend/app/models.py
++++ b/backend/app/models.py
+@@ -36,3 +36,7 @@ class Order(BaseModel):
+ 
+ class StatusUpdate(BaseModel):
+     status: Literal["confirmed", "rejected", "delivered"]
++
++
++class Who(BaseModel):
++    init_data: str
+diff --git a/backend/app/orm.py b/backend/app/orm.py
+index 26f29df..2ace375 100644
+--- a/backend/app/orm.py
++++ b/backend/app/orm.py
+@@ -1,7 +1,7 @@
+ """Database tables."""
+ from datetime import datetime
+ 
+-from sqlalchemy import JSON, ForeignKey, LargeBinary, create_engine, func
++from sqlalchemy import JSON, ForeignKey, LargeBinary, create_engine, false, func
+ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
+ 
+ from .config import DATABASE_URL
+@@ -58,6 +58,7 @@ class Order(Base):
+     address: Mapped[str]
+     total_price: Mapped[int]
+     receipt_file_id: Mapped[str | None]
++    awaiting_receipt: Mapped[bool] = mapped_column(default=False, server_default=false())
+     status: Mapped[str] = mapped_column(default="pending_payment")
+     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+     lines: Mapped[list["OrderItem"]] = relationship(lazy="selectin", order_by="OrderItem.id")
+@@ -71,6 +72,7 @@ class OrderItem(Base):
+     name: Mapped[str]
+     unit_price: Mapped[int]
+     quantity: Mapped[int]
++    product_id: Mapped[int | None]
+ 
+ 
+ class FsmState(Base):
+diff --git a/backend/migrations/versions/b7c1d2e3f4a5_order_receipts.py b/backend/migrations/versions/b7c1d2e3f4a5_order_receipts.py
+new file mode 100644
+index 0000000..58a5afb
+--- /dev/null
++++ b/backend/migrations/versions/b7c1d2e3f4a5_order_receipts.py
+@@ -0,0 +1,17 @@
++"""order photos and chosen receipt order"""
++from alembic import op
++import sqlalchemy as sa
++
++revision = "b7c1d2e3f4a5"
++down_revision = "a59bc2efce12"
++branch_labels = depends_on = None
++
++
++def upgrade():
++    op.add_column("orders", sa.Column("awaiting_receipt", sa.Boolean(), nullable=False, server_default=sa.false()))
++    op.add_column("order_items", sa.Column("product_id", sa.Integer(), nullable=True))
++
++
++def downgrade():
++    op.drop_column("order_items", "product_id")
++    op.drop_column("orders", "awaiting_receipt")
+diff --git a/frontend/app.js b/frontend/app.js
+index e8899fd..0022837 100644
+--- a/frontend/app.js
++++ b/frontend/app.js
+@@ -1,5 +1,4 @@
+ const API_BASE = "https://bloomika-flowers.onrender.com";
+-const CARD = "6219-8614-0494-6666 — ملیکا عبیدانی";
+ const tg = window.Telegram?.WebApp;
+ tg?.ready(); tg?.expand();
+ const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+@@ -12,7 +11,7 @@ const esc = v => String(v ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
+ const money = n => `${n.toLocaleString("fa-IR")} تومان`;
+ const load = k => { try { return JSON.parse(localStorage.getItem(k)) || []; } catch { return []; } };
+ const save = () => { try { localStorage.setItem("cart", JSON.stringify(cart)); localStorage.setItem("favs", JSON.stringify(favs)); } catch {} };
+-let products = [], cart = load("cart"), favs = load("favs"), page = "home", category = "همه", current = null;
++let products = [], cart = load("cart"), favs = load("favs"), page = "home", category = "همه", current = null, orders = [], ordersError = "";
+ 
+ /* Press to 94%, spring back on release */
+ let pressed = null;
+@@ -32,28 +31,32 @@ for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () =>
+ 
+ const HEART = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20S4 15 4 9a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 6-8 11-8 11Z"/></svg>`;
+ const media = p => `<span class="photo">${p.image_url ? `<img src="${esc(API_BASE + p.image_url)}" alt="${esc(p.name)}" loading="lazy">` : `<img class="blank" src="assets/brand/bloomika-logo.svg" alt="">`}</span>`;
+-const card = (p, i) => `<div class="card enter" style="animation-delay:${Math.min(i, 5) * 40}ms" data-id="${p.id}" tabindex="0" role="button">
++const card = (p, i) => `<div class="card enter" style="--i:${Math.min(i, 8)}" data-id="${p.id}" tabindex="0" role="button">
+   <button class="heart ${favs.includes(p.id) ? "on" : ""}" aria-pressed="${favs.includes(p.id)}" data-fav="${p.id}" aria-label="علاقه‌مندی">${HEART}</button>
+   ${media(p)}<div>${esc(p.name)}</div><span class="price">${money(p.price)}</span></div>`;
++const FORMS = ["دسته گل", "تک شاخه"];
++const has = (p, form) => form === "همه" || (p.variants || []).some(v => v.label === form);
+ 
+ const empty = text => `<div class="empty"><p>${text}</p><button class="primary" data-go="home">دیدن گل‌ها</button></div>`;
+ 
++
+ function render() {
+   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.go === page));
+   if (page === "cart") return renderCart();
++  if (page === "account") return renderAccount();
+   if (page === "favs") {
+     const list = products.filter(p => favs.includes(p.id));
+-    view.innerHTML = `<h1>علاقه‌مندی‌ها</h1><div class="grid">${list.map(card).join("") || ""}</div>${list.length ? "" : empty("اول یه چیزی لایک کن :)")}`;
++    view.innerHTML = `<h1>علاقه‌مندی‌ها</h1><div class="grid">${list.map(card).join("")}</div>${list.length ? "" : empty("اول یه چیزی لایک کن :)")}`;
+     return;
+   }
+-  const cats = ["همه", ...new Set(products.map(p => p.category))];
++  const cats = ["همه", ...new Set([...FORMS, ...products.flatMap(p => (p.variants || []).map(v => v.label))])];
+   const top = products.find(p => p.featured);
+   view.innerHTML = `<div class="brand">
+     <img class="brand-logo" src="assets/brand/bloomika-logo.svg" alt="Bloomika logo">
+     <h1 class="brand-title">Bloomika</h1></div>
+     <div class="chips">${cats.map(c => `<button class="chip ${c === category ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}</button>`).join("")}</div>
+     ${top ? `<button class="banner card" data-id="${top.id}"><span>پیشنهاد ما<h2>${esc(top.name)}</h2></span>${media(top)}</button>` : ""}
+-    <div class="grid">${products.filter(p => category === "همه" || p.category === category).map(card).join("")}</div>`;
++    <div class="grid">${products.filter(p => has(p, category)).map(card).join("")}</div>`;
+ }
+ 
+ /* The card grows into the detail page while its photo travels with it */
+@@ -85,23 +88,81 @@ function paintColors() {
+   detail.dataset.tint = current.colors.length > 1 ? "mixed" : current.colors[0] || "neutral";
+ }
+ 
+-function open(p, el) {
+-  current = { p, v: p.variants[0], colors: p.colors.slice(0, 1) }; origin = el;
+-  detail.innerHTML = `<div class="stage">${media(p)}</div><div class="sheet">
+-    <h1>${esc(p.name)}</h1><span>${esc(p.category)}</span><p>${esc(p.description)}</p>
+-    <div class="chips">${p.variants.map((v, i) => `<button class="chip ${i ? "" : "on"}" data-variant="${v.id}">${esc(v.label)}</button>`).join("")}</div>
+-    <div class="chips">${p.colors.map(c => `<button class="chip" data-color="${c}">${COLORS[c]}</button>`).join("")}</div>
+-    <h2 id="price">${money(current.v?.price ?? p.price)}</h2>
+-    <button class="primary" data-add>افزودن به سبد</button><button data-close>بازگشت</button></div>`;
++const STATUS = { pending_payment: "در انتظار پرداخت", pending_confirmation: "در حال بررسی پرداخت", confirmed: "در حال آماده‌سازی", rejected: "رسید رد شد", delivered: "تحویل شده" };
++const unpaid = o => o.status === "pending_payment" || o.status === "rejected";
++const linePhoto = x => media({ name: x.name, image_url: products.find(p => p.id === x.product_id)?.image_url });
++
++/* Fill the detail page, stagger its parts, then grow it out of the tapped card */
++function show(html, el) {
+   detail.getAnimations().forEach(a => a.cancel());
++  detail.innerHTML = html; origin = el;
++  detail.querySelectorAll(".sheet > *").forEach((n, i) => { n.classList.add("enter"); n.style.setProperty("--i", i + 3); });
+   detail.hidden = false; detail.scrollTop = 0;
+   tg?.BackButton?.show();
+-  paintColors();
+   morph(true);
+ }
++
++function open(p, el) {
++  const variants = [...(p.variants || [])].sort((a, b) => FORMS.indexOf(a.label) - FORMS.indexOf(b.label));
++  const colors = p.colors || [];
++  current = { p: { ...p, variants }, v: variants[0], colors: colors.slice(0, 1) };
++  show(`<div class="stage">${media(p)}</div><div class="sheet">
++    <div class="title"><h1>${esc(p.name)}</h1><h2 id="price">${money(current.v?.price ?? p.price)}</h2></div>
++    ${variants.length ? `<div class="segment">${variants.map((v, i) => `<button class="${i ? "" : "on"}" data-variant="${v.id}">${esc(v.label)}</button>`).join("")}</div>` : ""}
++    ${colors.length ? `<div>رنگ‌ها<div class="swatches">${colors.map(c => `<button data-color="${c}" aria-label="${COLORS[c]}" title="${COLORS[c]}"></button>`).join("")}</div></div>` : ""}
++    <div><h2>توضیحات</h2><p>${esc(p.description)}</p></div>
++    <button class="primary" data-add>افزودن به سبد</button><button data-close>بازگشت</button></div>`, el);
++  paintColors();
++}
++
++const orderCard = (o, i) => `<div class="order card enter" style="--i:${i}" data-order="${o.id}" tabindex="0" role="button">
++  ${linePhoto(o.lines[0] || {})}<div><b>${o.lines.map(x => esc(x.name)).join("، ")}</b>
++  <div>${money(o.total_price)}</div><span class="status">${STATUS[o.status] || esc(o.status)}</span></div>
++  ${unpaid(o) ? `<button class="pay" data-pay="${o.id}">پرداخت</button>` : ""}</div>`;
++
++const lines = o => o.lines.map(x => `<div class="order">${linePhoto(x)}<div><b>${esc(x.name)}</b>
++  <div>${x.quantity.toLocaleString("fa-IR")} × ${money(x.unit_price)}</div></div></div>`).join("");
++
++const sheet = (o, body) => `<div class="stage">${linePhoto(o.lines[0] || {})}</div><div class="sheet">
++  <h1>سفارش #${o.id}</h1><span class="status">${STATUS[o.status] || esc(o.status)}</span>${lines(o)}
++  <h2>جمع: ${money(o.total_price)}</h2>${body}<button data-close>بازگشت</button></div>`;
++
++const showOrder = (o, el) => show(sheet(o, unpaid(o) ? `<button class="pay" data-pay="${o.id}">پرداخت</button>` : ""), el);
++
++async function post(path) {
++  const res = await fetch(API_BASE + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ init_data: tg?.initData || "" }) });
++  if (!res.ok) throw res.status;
++  return res.json();
++}
++async function loadOrders() {
++  try { orders = await post("/orders/mine"); ordersError = ""; }
++  catch (status) { ordersError = status === 401 ? "برای دیدن سفارش‌ها، فروشگاه را از داخل ربات باز کنید." : "سفارش‌ها بارگذاری نشد."; }
++}
++async function showPay(id, el) {
++  try {
++    await post(`/orders/${id}/pay`);
++    const o = orders.find(x => x.id === id);
++    show(sheet(o, `<p class="bank">${esc(o.card)}</p><p class="note">${esc(o.pay_text)}</p>`), el);
++  } catch { tg?.showAlert?.("پرداخت باز نشد. دوباره تلاش کنید."); }
++}
++
++async function renderAccount() {
++  const paint = body => { view.innerHTML = `<h1>سلام، ${esc(tg?.initDataUnsafe?.user?.first_name || "دوست عزیز")}!</h1><h2>آخرین سفارش</h2>${body}`; };
++  paint('<div class="skeleton"></div>');
++  await loadOrders();
++  if (page === "account") paint(ordersError || (orders[0] ? orderCard(orders[0], 0) : "هنوز سفارشی ندارید."));
++}
++async function pastOrders() {
++  await loadOrders();
++  const box = $("#past");
++  if (box) box.innerHTML = ordersError || (orders.length ? `<h2>سفارش‌های قبلی</h2>${orders.map(orderCard).join("")}` : "");
++}
++
++/* Back: shrink into the card it came from */
+ async function close() {
+   detail.scrollTop = 0;
+   await morph(false);
++  if (page === "cart" || page === "account") render();
+   detail.hidden = true; tg?.BackButton?.hide();
+ }
+ tg?.BackButton?.onClick(close);
+@@ -121,7 +182,8 @@ function renderCart(error = "") {
+     ${field("address", "آدرس", 'maxlength="500" autocomplete="street-address"')}
+     ${field("postal_code", "کد پستی", 'maxlength="20" inputmode="numeric" autocomplete="postal-code"')}
+     ${field("phone_number", "شماره تماس", 'type="tel" minlength="5" maxlength="20" autocomplete="tel"')}
+-    <button class="primary">ثبت سفارش</button></form>`);
++    <button class="primary">ثبت سفارش</button></form>`) + `<div id="past"></div>`;
++  pastOrders();
+ }
+ 
+ view.addEventListener("submit", async e => {
+@@ -136,7 +198,8 @@ view.addEventListener("submit", async e => {
+     if (!res.ok) throw res.status;
+     const order = await res.json();
+     cart = []; save(); badge(); scrollTo(0, 0);
+-    view.innerHTML = `<h1>سفارش #${esc(order.order_id)} ثبت شد</h1><p>مبلغ: ${money(order.total_price)}</p><p>${CARD}</p><p>تصویر رسید را در چت ربات ارسال کنید.</p>`;
++    page = "account"; await renderAccount();
++    showPay(order.order_id, null);
+   } catch (status) {
+     renderCart(status === 401 ? "فروشگاه را ببندید و دوباره از داخل ربات باز کنید."
+       : status === 400 ? "یکی از گزینه‌ها دیگر موجود نیست. آن را از سبد حذف کنید."
+@@ -146,10 +209,12 @@ view.addEventListener("submit", async e => {
+ });
+ 
+ addEventListener("click", e => {
+-  const t = e.target.closest("[data-fav],[data-go],[data-cat],[data-variant],[data-color],[data-add],[data-close],[data-qty],[data-id]");
++  const t = e.target.closest("[data-fav],[data-go],[data-cat],[data-variant],[data-color],[data-add],[data-close],[data-qty],[data-pay],[data-order],[data-id]");
+   if (!t) return;
+   const d = t.dataset;
+   if (d.fav) { const id = +d.fav; favs = favs.includes(id) ? favs.filter(x => x !== id) : [...favs, id]; t.classList.toggle("on", favs.includes(id)); t.setAttribute("aria-pressed", favs.includes(id)); save(); if (page === "favs") render(); }
++  else if (d.pay) showPay(+d.pay, t.closest(".card"));
++  else if (d.order) showOrder(orders.find(o => o.id === +d.order), t);
+   else if (d.go) { page = d.go; detail.hidden = true; tg?.BackButton?.hide(); render(); scrollTo(0, 0); }
+   else if (d.cat) { category = d.cat; render(); }
+   else if (d.variant) {
+diff --git a/frontend/index.html b/frontend/index.html
+index 272c95c..8ba4c0c 100644
+--- a/frontend/index.html
++++ b/frontend/index.html
+@@ -11,7 +11,7 @@
+ <body>
+ <main id="view"></main>
+ <div id="detail" hidden></div>
+-<nav><button data-go="home" aria-label="خانه"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4Z"/></svg></button><button data-go="favs" aria-label="علاقه‌مندی‌ها"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20S4 15 4 9a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 6-8 11-8 11Z"/></svg></button><button data-go="cart" aria-label="سبد خرید"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8h12l-1 12H7ZM9 8a3 3 0 0 1 6 0"/></svg></button></nav>
++<nav><button data-go="home" aria-label="خانه"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4Z"/></svg></button><button data-go="favs" aria-label="علاقه‌مندی‌ها"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20S4 15 4 9a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 6-8 11-8 11Z"/></svg></button><button data-go="account" aria-label="حساب من"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 7 0 0 1 16 0"/></svg></button><button data-go="cart" aria-label="سبد خرید"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8h12l-1 12H7ZM9 8a3 3 0 0 1 6 0"/></svg></button></nav>
+ <script src="app.js"></script>
+ </body>
+ </html>
+diff --git a/frontend/style.css b/frontend/style.css
+index 7041774..834c984 100644
+--- a/frontend/style.css
++++ b/frontend/style.css
+@@ -54,3 +54,31 @@ label { display: block; font-size: .875rem; }
+ nav [data-go="cart"] { position: relative; }
+ nav [data-go="cart"]:not([data-count=""])[data-count]::after { content: attr(data-count); position: absolute; top: 2px; inset-inline-end: 4px; min-width: 18px; border-radius: 99px; background: var(--on-primary); color: var(--text); font-size: .7rem; }
+ #detail { max-width: 520px; margin-inline: auto; }
++
++.brand { direction: ltr; gap: 12px; }
++.brand-logo { width: 68px; height: 68px; }
++.enter { animation: rise .42s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i, 0) * 60ms); }
++.stage { margin: 16px 16px 0; padding: 24px 24px 40px; border-radius: 32px 32px 0 0; }
++.sheet { border-radius: 32px; margin: -28px 8px 24px; box-shadow: var(--shadow); }
++.title, .order { display: flex; align-items: center; gap: 12px; }
++.title { justify-content: space-between; }
++.segment { display: flex; border: 1px solid var(--line); border-radius: 99px; }
++.segment button { flex: 1; min-height: 52px; border-radius: 99px; transition: background-color .25s, color .25s; }
++.segment .on { background: var(--primary); color: var(--on-primary); }
++.swatches { display: flex; flex-wrap: wrap; gap: 14px; padding-top: 10px; }
++.swatches button { width: 44px; height: 44px; border-radius: 50%; border: 3px solid var(--surface); outline: 1px solid var(--line); }
++.swatches .on { outline: 2px solid var(--text); }
++.swatches [data-color="mixed"] { background: conic-gradient(var(--c-red), var(--c-yellow), var(--c-blue), var(--c-purple), var(--c-red)); }
++.swatches [data-color="red"] { background: var(--c-red); }
++.swatches [data-color="pink"] { background: var(--c-pink); }
++.swatches [data-color="white"] { background: var(--c-white); }
++.swatches [data-color="yellow"] { background: var(--c-yellow); }
++.swatches [data-color="blue"] { background: var(--c-blue); }
++.swatches [data-color="purple"] { background: var(--c-purple); }
++.order { margin-bottom: 12px; flex-wrap: wrap; }
++.order .photo { width: 72px; flex-shrink: 0; }
++.order > div { flex: 1; min-width: 0; }
++.status { color: var(--muted); font-size: .875rem; }
++.pay { width: 100%; min-height: 48px; border-radius: var(--radius-button); background: var(--pay); color: var(--on-primary); font-weight: 800; }
++.bank { font-weight: 800; user-select: all; }
++.note { white-space: pre-line; }
+diff --git a/frontend/theme.css b/frontend/theme.css
+index 3a59b7c..cd3eea2 100644
+--- a/frontend/theme.css
++++ b/frontend/theme.css
+@@ -4,6 +4,7 @@
+   --primary: #4f6f52; --on-primary: #fff; --line: #e8e4da;
+   --card-bg: #fff; --banner-bg: #e8eee4; --nav-bg: #323733; --danger: #a3342c; --focus: #2f6fd6;
+   color-scheme: light;
++  --pay: #e8466b; --c-red: #a92322; --c-pink: #f0a8ab; --c-white: #fbefdc; --c-yellow: #f3c94f; --c-blue: #7f9fd6; --c-purple: #b18aaa;
+   --radius-card: 20px; --radius-button: 14px;
+   --shadow: 0 6px 18px rgb(38 48 40 / .08);
+ }

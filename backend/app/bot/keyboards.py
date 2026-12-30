@@ -19,6 +19,7 @@ def admin_menu_keyboard() -> InlineKeyboardMarkup:
 
 def customer_main_menu_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="سفارش‌های من", callback_data="my_orders")],
         [InlineKeyboardButton(text="سؤالات متداول", callback_data="faq_menu")],
         [InlineKeyboardButton(text="تماس با ما", callback_data="contact_us")],
         [InlineKeyboardButton(text="ورود به فروشگاه 🌸", web_app=WebAppInfo(url=SHOP_FRONTEND_URL))],

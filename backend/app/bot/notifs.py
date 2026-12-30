@@ -25,7 +25,7 @@ STATUS_MESSAGES = {
 STATUS_LABELS = {
     db.STATUS_PENDING_PAYMENT: "در انتظار پرداخت",
     db.STATUS_PENDING_CONFIRMATION: "در حال بررسی",
-    db.STATUS_CONFIRMED: "تأیید شده",
+    db.STATUS_CONFIRMED: "در حال آماده‌سازی",
     db.STATUS_REJECTED: "رد شده",
     db.STATUS_DELIVERED: "تحویل شده",
 }

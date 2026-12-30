@@ -4,6 +4,7 @@
   --primary: #4f6f52; --on-primary: #fff; --line: #e8e4da;
   --card-bg: #fff; --banner-bg: #e8eee4; --nav-bg: #323733; --danger: #a3342c; --focus: #2f6fd6;
   color-scheme: light;
+  --pay: #e8466b; --c-red: #a92322; --c-pink: #f0a8ab; --c-white: #fbefdc; --c-yellow: #f3c94f; --c-blue: #7f9fd6; --c-purple: #b18aaa;
   --radius-card: 20px; --radius-button: 14px;
   --shadow: 0 6px 18px rgb(38 48 40 / .08);
 }

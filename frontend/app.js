@@ -273,13 +273,15 @@ async function start() {
   try {
     const res = await fetch(`${API_BASE}/products`);
     if (!res.ok) throw new Error(res.status);
-    products = await res.json();
+    // Fill in fields an older backend doesn't send, so one gap can't break the page
+    products = (await res.json()).map(p => ({ ...p, colors: p.colors || [],
+      variants: (p.variants || []).map(v => ({ ...v, colors: v.colors || (p.colors || []).map(key => ({ key })) })) }));
     // Drop removed items and refresh saved prices
     cart = cart.flatMap(c => {
       const p = products.find(x => x.id === c.id), v = p?.variants.find(x => x.id === c.variant_id);
       return p && (p.variants.length ? v : c.variant_id === null) ? [{ ...c, price: v?.price ?? p.price }] : [];
     });
     save(); badge(); render();
-  } catch { view.innerHTML = `<p>خطا در بارگذاری.</p><button class="primary" onclick="start()">تلاش دوباره</button>`; }
+  } catch (error) { console.error(error); view.innerHTML = `<p>خطا در بارگذاری.</p><button class="primary" onclick="start()">تلاش دوباره</button>`; }
 }
 start();

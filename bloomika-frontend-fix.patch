@@ -1,0 +1,215 @@
+diff --git a/frontend/app.js b/frontend/app.js
+index 73e9490..9edc3ea 100644
+--- a/frontend/app.js
++++ b/frontend/app.js
+@@ -2,6 +2,8 @@ const API_BASE = "https://bloomika-flowers.onrender.com";
+ const CARD = "0000-0000-0000-0000 — ملیکا عبیدانی";
+ const tg = window.Telegram?.WebApp;
+ tg?.ready(); tg?.expand();
++const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
++try { tg?.setHeaderColor(bg); tg?.setBackgroundColor(bg); } catch {}
+ 
+ const $ = (s, el = document) => el.querySelector(s);
+ const view = $("#view"), detail = $("#detail");
+@@ -28,23 +30,26 @@ for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () =>
+   pressed = null;
+ });
+ 
+-const media = p => `<span class="photo">${p.image_url ? `<img src="${esc(API_BASE + p.image_url)}" alt="${esc(p.name)}">` : "🌸"}</span>`;
++const HEART = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20S4 15 4 9a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 6-8 11-8 11Z"/></svg>`;
++const media = p => `<span class="photo">${p.image_url ? `<img src="${esc(API_BASE + p.image_url)}" alt="${esc(p.name)}" loading="lazy">` : `<img class="blank" src="assests/brand/bloomika-logo.svg" alt="">`}</span>`;
+ const card = (p, i) => `<div class="card enter" style="animation-delay:${Math.min(i, 5) * 40}ms" data-id="${p.id}" tabindex="0" role="button">
+-  <button class="heart" data-fav="${p.id}" aria-label="علاقه‌مندی">${favs.includes(p.id) ? "♥" : "♡"}</button>
++  <button class="heart ${favs.includes(p.id) ? "on" : ""}" aria-pressed="${favs.includes(p.id)}" data-fav="${p.id}" aria-label="علاقه‌مندی">${HEART}</button>
+   ${media(p)}<div>${esc(p.name)}</div><span class="price">${money(p.price)}</span></div>`;
+ 
++const empty = text => `<div class="empty"><p>${text}</p><button class="primary" data-go="home">دیدن گل‌ها</button></div>`;
++
+ function render() {
+   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.go === page));
+   if (page === "cart") return renderCart();
+   if (page === "favs") {
+     const list = products.filter(p => favs.includes(p.id));
+-    view.innerHTML = `<h1>علاقه‌مندی‌ها</h1><div class="grid">${list.map(card).join("") || "<p>اول یه چیزی لایک کن :)</p>"}</div>`;
++    view.innerHTML = `<h1>علاقه‌مندی‌ها</h1><div class="grid">${list.map(card).join("") || ""}</div>${list.length ? "" : empty("هنوز چیزی نپسندیدی.")}`;
+     return;
+   }
+   const cats = ["همه", ...new Set(products.map(p => p.category))];
+   const top = products.find(p => p.featured);
+   view.innerHTML = `<div class="brand">
+-    <img class="brand-logo" src="logo.png" alt="Bloomika logo">
++    <img class="brand-logo" src="assests/brand/bloomika-logo.svg" alt="Bloomika logo">
+     <h1 class="brand-title">Bloomika</h1></div>
+     <div class="chips">${cats.map(c => `<button class="chip ${c === category ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}</button>`).join("")}</div>
+     ${top ? `<button class="banner card" data-id="${top.id}"><span>پیشنهاد ما<h2>${esc(top.name)}</h2></span>${media(top)}</button>` : ""}
+@@ -101,40 +106,51 @@ async function close() {
+ }
+ tg?.BackButton?.onClick(close);
+ 
++const draft = {};
++const field = (name, label, attrs) => `<label>${label}<input name="${name}" value="${esc(draft[name])}" required ${attrs}></label>`;
++addEventListener("input", e => { if (e.target.name) draft[e.target.name] = e.target.value; });
++const badge = () => { $('nav [data-go="cart"]').dataset.count = cart.reduce((s, c) => s + c.qty, 0) || ""; };
++
+ function renderCart(error = "") {
++  badge();
+   const total = cart.reduce((s, c) => s + c.price * c.qty, 0);
+-  view.innerHTML = `<h1>سبد خرید</h1>` + (!cart.length ? "<p>سبد خرید خالی است.</p>" :
++  view.innerHTML = `<h1>سبد خرید</h1>` + (!cart.length ? empty("سبد خرید خالی است.") :
+     cart.map((c, i) => `<div class="row"><span>${esc(c.name)}<br>${money(c.price)}</span><span><button data-qty="${i}:1" aria-label="بیشتر">+</button>${c.qty.toLocaleString("fa-IR")}<button data-qty="${i}:-1" aria-label="کمتر">−</button></span></div>`).join("") +
+-    `<h2>جمع: ${money(total)}</h2><p>${esc(error)}</p><form>
+-    <input name="customer_name" placeholder="نام و نام خانوادگی" required maxlength="100">
+-    <input name="address" placeholder="آدرس" required maxlength="500">
+-    <input name="postal_code" placeholder="کد پستی" inputmode="numeric" required maxlength="20">
+-    <input name="phone_number" placeholder="شماره تماس" type="tel" required minlength="5" maxlength="20">
++    `<h2>جمع: ${money(total)}</h2><p class="error" role="alert">${esc(error)}</p><form>
++    ${field("customer_name", "نام و نام خانوادگی", 'maxlength="100" autocomplete="name"')}
++    ${field("address", "آدرس", 'maxlength="500" autocomplete="street-address"')}
++    ${field("postal_code", "کد پستی", 'maxlength="20" inputmode="numeric" autocomplete="postal-code"')}
++    ${field("phone_number", "شماره تماس", 'type="tel" minlength="5" maxlength="20" autocomplete="tel"')}
+     <button class="primary">ثبت سفارش</button></form>`);
+ }
+ 
+ view.addEventListener("submit", async e => {
+   e.preventDefault();
+-  const button = $("button", e.target); button.disabled = true;
++  const button = $("button.primary", e.target); button.disabled = true; button.textContent = "در حال ثبت…";
+   try {
+     const res = await fetch(`${API_BASE}/orders/`, {
+       method: "POST", headers: { "Content-Type": "application/json" },
+       body: JSON.stringify({ ...Object.fromEntries(new FormData(e.target)), init_data: tg?.initData || "",
+         items: cart.map(c => ({ id: c.id, variant_id: c.variant_id, colors: c.colors || [], quantity: c.qty })) })
+     });
+-    if (!res.ok) throw new Error(res.status);
++    if (!res.ok) throw res.status;
+     const order = await res.json();
+-    cart = []; save();
+-    view.innerHTML = `<h1>سفارش #${esc(order.order_id)} ثبت شد ✅</h1><p>مبلغ: ${money(order.total_price)}</p><p>${CARD}</p><p>تصویر رسید را در چت ربات ارسال کنید.</p>`;
+-  } catch { renderCart("ثبت سفارش ناموفق بود. دوباره تلاش کنید."); }
++    cart = []; save(); badge(); scrollTo(0, 0);
++    view.innerHTML = `<h1>سفارش #${esc(order.order_id)} ثبت شد</h1><p>مبلغ: ${money(order.total_price)}</p><p>${CARD}</p><p>تصویر رسید را در چت ربات ارسال کنید.</p>`;
++  } catch (status) {
++    renderCart(status === 401 ? "فروشگاه را ببندید و دوباره از داخل ربات باز کنید."
++      : status === 400 ? "یکی از گزینه‌ها دیگر موجود نیست. آن را از سبد حذف کنید."
++      : "ثبت سفارش ناموفق بود. دوباره تلاش کنید.");
++    $(".error").scrollIntoView({ block: "center" });
++  }
+ });
+ 
+ addEventListener("click", e => {
+   const t = e.target.closest("[data-fav],[data-go],[data-cat],[data-variant],[data-color],[data-add],[data-close],[data-qty],[data-id]");
+   if (!t) return;
+   const d = t.dataset;
+-  if (d.fav) { const id = +d.fav; favs = favs.includes(id) ? favs.filter(x => x !== id) : [...favs, id]; t.textContent = favs.includes(id) ? "♥" : "♡"; save(); if (page === "favs") render(); }
+-  else if (d.go) { page = d.go; detail.hidden = true; tg?.BackButton?.hide(); render(); }
++  if (d.fav) { const id = +d.fav; favs = favs.includes(id) ? favs.filter(x => x !== id) : [...favs, id]; t.classList.toggle("on", favs.includes(id)); t.setAttribute("aria-pressed", favs.includes(id)); save(); if (page === "favs") render(); }
++  else if (d.go) { page = d.go; detail.hidden = true; tg?.BackButton?.hide(); render(); scrollTo(0, 0); }
+   else if (d.cat) { category = d.cat; render(); }
+   else if (d.variant) {
+     current.v = current.p.variants.find(v => v.id === +d.variant);
+@@ -150,14 +166,15 @@ addEventListener("click", e => {
+     const found = cart.find(c => c.id === p.id && c.variant_id === variant_id && String(c.colors) === String(colors));
+     if (found) found.qty = Math.min(found.qty + 1, 99);
+     else cart.push({ id: p.id, variant_id, colors, name: [p.name, v?.label, colors.map(c => COLORS[c]).join("، ")].filter(Boolean).join(" - "), price: v?.price ?? p.price, qty: 1 });
+-    save(); t.textContent = "اضافه شد ✓";
++    save(); badge(); t.textContent = "اضافه شد"; setTimeout(() => { t.textContent = "افزودن به سبد"; }, 1400);
+     tg?.HapticFeedback?.notificationOccurred("success");
+   }
+   else if ("close" in d) close();
+   else if (d.qty) { const [i, n] = d.qty.split(":").map(Number); cart[i].qty = Math.min(cart[i].qty + n, 99); if (cart[i].qty < 1) cart.splice(i, 1); save(); renderCart(); }
+   else if (d.id) open(products.find(p => p.id === +d.id), t);
+ });
+-addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches(".card")) e.target.click(); });
++addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches("div.card")) { e.preventDefault(); e.target.click(); }
++  if (e.key === "Escape" && !detail.hidden) close(); });
+ 
+ async function start() {
+   view.innerHTML = `<div class="grid">${'<div class="skeleton"></div>'.repeat(4)}</div>`;
+@@ -170,7 +187,7 @@ async function start() {
+       const p = products.find(x => x.id === c.id), v = p?.variants.find(x => x.id === c.variant_id);
+       return p && (p.variants.length ? v : c.variant_id === null) ? [{ ...c, price: v?.price ?? p.price }] : [];
+     });
+-    render();
++    save(); badge(); render();
+   } catch { view.innerHTML = `<p>خطا در بارگذاری.</p><button class="primary" onclick="start()">تلاش دوباره</button>`; }
+ }
+ start();
+diff --git a/frontend/index.html b/frontend/index.html
+index 562e279..e251782 100644
+--- a/frontend/index.html
++++ b/frontend/index.html
+@@ -11,7 +11,7 @@
+ <body>
+ <main id="view"></main>
+ <div id="detail" hidden></div>
+-<nav><button data-go="home" aria-label="خانه">⌂</button><button data-go="favs" aria-label="علاقه‌مندی‌ها">♡</button><button data-go="cart" aria-label="سبد خرید">🛒</button></nav>
++<nav><button data-go="home" aria-label="خانه"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4Z"/></svg></button><button data-go="favs" aria-label="علاقه‌مندی‌ها"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20S4 15 4 9a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 6-8 11-8 11Z"/></svg></button><button data-go="cart" aria-label="سبد خرید"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8h12l-1 12H7ZM9 8a3 3 0 0 1 6 0"/></svg></button></nav>
+ <script src="app.js"></script>
+ </body>
+ </html>
+diff --git a/frontend/style.css b/frontend/style.css
+index f814001..4bf89c7 100644
+--- a/frontend/style.css
++++ b/frontend/style.css
+@@ -1,6 +1,8 @@
+ @font-face { font-family: Vazirmatn; src: url(vazirmatn.woff2); font-weight: 100 900; }
+ * { box-sizing: border-box; margin: 0; }
+-body { font-family: Vazirmatn, sans-serif; background: var(--bg); color: var(--text); padding: calc(16px + var(--tg-content-safe-area-inset-top, 0px)) 16px 110px; }
++html, body { overflow-x: clip; }
++[hidden] { display: none !important; }
++body { font-family: Vazirmatn, sans-serif; background: var(--bg); color: var(--text); max-width: 520px; margin-inline: auto; padding: calc(16px + var(--tg-content-safe-area-inset-top, 0px)) 16px 110px; }
+ button, input { font: inherit; color: inherit; }
+ button { border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+ h1, h2 { font-size: 1.25rem; margin-bottom: 12px; }
+@@ -29,7 +31,7 @@ h1, h2 { font-size: 1.25rem; margin-bottom: 12px; }
+ .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 12px; }
+ .chip { border: 1px solid var(--line); border-radius: 99px; padding: 8px 18px; white-space: nowrap; }
+ .chip.on, .primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+-.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
++.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+ .card { position: relative; background: var(--card-bg); border-radius: var(--radius-card); box-shadow: var(--shadow); padding: 8px; text-align: start; }
+ .photo { display: grid; place-items: center; aspect-ratio: 1; width: 100%; font-size: 64px; }
+ .photo img { width: 100%; height: 100%; object-fit: contain; }
+@@ -45,7 +47,7 @@ h1, h2 { font-size: 1.25rem; margin-bottom: 12px; }
+ .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+ .row button { width: 44px; height: 44px; }
+ input { width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-button); margin-bottom: 8px; background: var(--surface); }
+-nav { position: fixed; z-index: 2; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); left: 50%; translate: -50%; display: flex; gap: 8px; padding: 8px; background: var(--nav-bg); border-radius: 22px; color: #fff; }
++nav { position: fixed; z-index: 2; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); inset-inline: 0; width: max-content; margin-inline: auto; display: flex; gap: 8px; padding: 8px; background: var(--nav-bg); border-radius: 22px; color: var(--on-primary); }
+ nav button { width: 56px; height: 48px; border-radius: 16px; font-size: 1.2rem; }
+ nav button.on { background: var(--primary); }
+ .skeleton { height: 190px; border-radius: var(--radius-card); background: var(--line); animation: pulse 1s infinite alternate; }
+@@ -53,3 +55,19 @@ nav button.on { background: var(--primary); }
+ @keyframes pulse { to { opacity: .4; } }
+ @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+ @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
++
++:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
++.icon { width: 24px; height: 24px; margin: auto; display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
++.heart.on .icon { fill: currentColor; color: var(--primary); }
++.card > div { margin: 6px 0; overflow-wrap: anywhere; }
++.photo .blank { width: 40%; height: 40%; opacity: .25; }
++.chip { min-height: 44px; flex-shrink: 0; }
++input { font-size: 1rem; margin-block: 4px 12px; }
++label { display: block; font-size: .875rem; }
++.primary:disabled { opacity: .6; }
++.error { color: var(--danger); }
++.error:empty { display: none; }
++.empty { display: grid; gap: 16px; padding-block: 48px; text-align: center; }
++nav [data-go="cart"] { position: relative; }
++nav [data-go="cart"]:not([data-count=""])[data-count]::after { content: attr(data-count); position: absolute; top: 2px; inset-inline-end: 4px; min-width: 18px; border-radius: 99px; background: var(--on-primary); color: var(--text); font-size: .7rem; }
++#detail { max-width: 520px; margin-inline: auto; }
+diff --git a/frontend/theme.css b/frontend/theme.css
+index c2202cb..3a59b7c 100644
+--- a/frontend/theme.css
++++ b/frontend/theme.css
+@@ -2,7 +2,8 @@
+ :root {
+   --bg: #faf8f3; --surface: #fff; --text: #263028; --muted: #6d766e;
+   --primary: #4f6f52; --on-primary: #fff; --line: #e8e4da;
+-  --card-bg: #fff; --banner-bg: #e8eee4; --nav-bg: #323733;
++  --card-bg: #fff; --banner-bg: #e8eee4; --nav-bg: #323733; --danger: #a3342c; --focus: #2f6fd6;
++  color-scheme: light;
+   --radius-card: 20px; --radius-button: 14px;
+   --shadow: 0 6px 18px rgb(38 48 40 / .08);
+ }

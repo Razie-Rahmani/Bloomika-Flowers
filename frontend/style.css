@@ -1,6 +1,8 @@
 @font-face { font-family: Vazirmatn; src: url(vazirmatn.woff2); font-weight: 100 900; }
 * { box-sizing: border-box; margin: 0; }
-body { font-family: Vazirmatn, sans-serif; background: var(--bg); color: var(--text); padding: calc(16px + var(--tg-content-safe-area-inset-top, 0px)) 16px 110px; }
+html, body { overflow-x: clip; }
+[hidden] { display: none !important; }
+body { font-family: Vazirmatn, sans-serif; background: var(--bg); color: var(--text); max-width: 520px; margin-inline: auto; padding: calc(16px + var(--tg-content-safe-area-inset-top, 0px)) 16px 110px; }
 button, input { font: inherit; color: inherit; }
 button { border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 h1, h2 { font-size: 1.25rem; margin-bottom: 12px; }
@@ -29,7 +31,7 @@ h1, h2 { font-size: 1.25rem; margin-bottom: 12px; }
 .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 12px; }
 .chip { border: 1px solid var(--line); border-radius: 99px; padding: 8px 18px; white-space: nowrap; }
 .chip.on, .primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
-.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .card { position: relative; background: var(--card-bg); border-radius: var(--radius-card); box-shadow: var(--shadow); padding: 8px; text-align: start; }
 .photo { display: grid; place-items: center; aspect-ratio: 1; width: 100%; font-size: 64px; }
 .photo img { width: 100%; height: 100%; object-fit: contain; }
@@ -45,7 +47,7 @@ h1, h2 { font-size: 1.25rem; margin-bottom: 12px; }
 .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .row button { width: 44px; height: 44px; }
 input { width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-button); margin-bottom: 8px; background: var(--surface); }
-nav { position: fixed; z-index: 2; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); left: 50%; translate: -50%; display: flex; gap: 8px; padding: 8px; background: var(--nav-bg); border-radius: 22px; color: #fff; }
+nav { position: fixed; z-index: 2; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); inset-inline: 0; width: max-content; margin-inline: auto; display: flex; gap: 8px; padding: 8px; background: var(--nav-bg); border-radius: 22px; color: var(--on-primary); }
 nav button { width: 56px; height: 48px; border-radius: 16px; font-size: 1.2rem; }
 nav button.on { background: var(--primary); }
 .skeleton { height: 190px; border-radius: var(--radius-card); background: var(--line); animation: pulse 1s infinite alternate; }
@@ -53,3 +55,19 @@ nav button.on { background: var(--primary); }
 @keyframes pulse { to { opacity: .4; } }
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.icon { width: 24px; height: 24px; margin: auto; display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.heart.on .icon { fill: currentColor; color: var(--primary); }
+.card > div { margin: 6px 0; overflow-wrap: anywhere; }
+.photo .blank { width: 40%; height: 40%; opacity: .25; }
+.chip { min-height: 44px; flex-shrink: 0; }
+input { font-size: 1rem; margin-block: 4px 12px; }
+label { display: block; font-size: .875rem; }
+.primary:disabled { opacity: .6; }
+.error { color: var(--danger); }
+.error:empty { display: none; }
+.empty { display: grid; gap: 16px; padding-block: 48px; text-align: center; }
+nav [data-go="cart"] { position: relative; }
+nav [data-go="cart"]:not([data-count=""])[data-count]::after { content: attr(data-count); position: absolute; top: 2px; inset-inline-end: 4px; min-width: 18px; border-radius: 99px; background: var(--on-primary); color: var(--text); font-size: .7rem; }
+#detail { max-width: 520px; margin-inline: auto; }

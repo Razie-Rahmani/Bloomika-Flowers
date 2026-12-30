@@ -7,27 +7,10 @@ button, input { font: inherit; color: inherit; }
 button { border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 h1, h2 { font-size: 1.25rem; margin-bottom: 12px; }
 /* BRAND HEADER */
-.brand {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    margin-bottom: 20px;
-}
+.brand { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 20px; }
+.brand-title { font-size: 1.8rem; font-weight: 800; margin: 0; text-align: center; }
+.brand-logo { width: 42px; height: 42px; object-fit: contain; flex-shrink: 0; }
 
-.brand-title {
-    font-size: 1.8rem;
-    font-weight: 800;
-    margin: 0;
-    text-align: center;
-}
-
-.brand-logo {
-    width: 42px;
-    height: 42px;
-    object-fit: contain;
-    flex-shrink: 0;
-}
 .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 12px; }
 .chip { border: 1px solid var(--line); border-radius: 99px; padding: 8px 18px; white-space: nowrap; }
 .chip.on, .primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }

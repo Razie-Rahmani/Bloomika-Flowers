@@ -1,5 +1,5 @@
 const API_BASE = "https://bloomika-flowers.onrender.com";
-const CARD = "0000-0000-0000-0000 — ملیکا عبیدانی";
+const CARD = "6219-8614-0494-6666 — ملیکا عبیدانی";
 const tg = window.Telegram?.WebApp;
 tg?.ready(); tg?.expand();
 const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
@@ -43,7 +43,7 @@ function render() {
   if (page === "cart") return renderCart();
   if (page === "favs") {
     const list = products.filter(p => favs.includes(p.id));
-    view.innerHTML = `<h1>علاقه‌مندی‌ها</h1><div class="grid">${list.map(card).join("") || ""}</div>${list.length ? "" : empty("هنوز چیزی نپسندیدی.")}`;
+    view.innerHTML = `<h1>علاقه‌مندی‌ها</h1><div class="grid">${list.map(card).join("") || ""}</div>${list.length ? "" : empty("اول یه چیزی لایک کن :)")}`;
     return;
   }
   const cats = ["همه", ...new Set(products.map(p => p.category))];

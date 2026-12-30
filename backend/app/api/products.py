@@ -36,6 +36,14 @@ def get_product_photo(product_id: int, request: Request):
     return Response(content=data, media_type=mimetype, headers=headers)
 
 
+@router.get("/colors/{color_id}/photo")
+def get_color_photo(color_id: int):
+    result = db.get_color_image(color_id)
+    if not result:
+        raise HTTPException(status_code=404, detail="No photo")
+    return Response(content=result[0], media_type=result[1])
+
+
 @router.post("/products/", dependencies=[Depends(verify_admin_token)])
 def add_product(product: Product):
     product_id = db.create_product(

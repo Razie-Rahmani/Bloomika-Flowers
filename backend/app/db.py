@@ -2,7 +2,7 @@
 from sqlalchemy import select, update
 
 from .config import APP_ENV
-from .orm import Base, Contact, Faq, Order, OrderItem, Product, Session, Variant, engine
+from .orm import Base, Contact, Faq, Order, OrderItem, Product, Session, Variant, VariantColor, engine
 
 # --- Order status values ---
 # `WHERE status = ...` queries. Template uses underscores throughout.
@@ -32,11 +32,12 @@ def init_db() -> None:
 # --- Products ---
 
 def _product(p: Product, has_image: bool) -> dict:
+    variants = [{"id": v.id, "label": v.label, "price": v.price, "colors": [
+        {"key": c.color, "image_url": f"/colors/{c.id}/photo" if c.image_mimetype else None}
+        for c in v.colors]} for v in p.variants if v.active]
     return {"id": p.id, "name": p.name, "description": p.description, "price": p.price,
-            "category": p.category, "has_image": has_image, "tint": p.tint, "featured": p.featured,
-            "colors": p.colors or [],
-            "variants": [{"id": v.id, "label": v.label, "price": v.price, "tint": v.tint}
-                         for v in p.variants if v.active]}
+            "category": p.category, "has_image": has_image, "featured": p.featured, "variants": variants,
+            "colors": list(dict.fromkeys(c["key"] for v in variants for c in v["colors"]))}
 
 
 def _products(*where) -> list[dict]:
@@ -75,11 +76,38 @@ def update_product(product_id: int, **fields):
     return get_product(product_id)
 
 
-def toggle_color(product_id: int, color: str) -> list[str]:
+def toggle_color(variant_id: int, color: str) -> None:
     with Session.begin() as s:
-        p = s.get(Product, product_id)
-        p.colors = [c for c in p.colors if c != color] if color in p.colors else [*p.colors, color]
-        return p.colors
+        row = s.scalar(select(VariantColor).where(VariantColor.variant_id == variant_id, VariantColor.color == color))
+        if row:
+            s.delete(row)
+        else:
+            s.add(VariantColor(variant_id=variant_id, color=color))
+
+
+def get_variant(variant_id: int):
+    with Session() as s:
+        v = s.get(Variant, variant_id)
+        return v and {"id": v.id, "product_id": v.product_id, "label": v.label, "price": v.price,
+                      "colors": {c.color: c.image_mimetype is not None for c in v.colors}}
+
+
+def save_color_image(variant_id: int, color: str, data: bytes, mimetype: str) -> bool:
+    start = IMAGE_STARTS.get(mimetype)
+    if not start or len(data) > MAX_IMAGE_BYTES or not data.startswith(start):
+        return False
+    with Session.begin() as s:
+        row = s.scalar(select(VariantColor).where(VariantColor.variant_id == variant_id, VariantColor.color == color))
+        if not row:
+            return False
+        row.image_data, row.image_mimetype = data, mimetype
+    return True
+
+
+def get_color_image(color_id: int):
+    with Session() as s:
+        row = s.get(VariantColor, color_id)
+        return (row.image_data, row.image_mimetype) if row and row.image_mimetype else None
 
 
 def set_form_price(product_id: int, label: str, price: int) -> None:

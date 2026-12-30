@@ -43,9 +43,20 @@ class Variant(Base):
     price: Mapped[int]
     active: Mapped[bool] = mapped_column(default=True)
     product: Mapped[Product] = relationship(back_populates="variants")
+    colors: Mapped[list["VariantColor"]] = relationship(order_by="VariantColor.id", lazy="selectin")
 
     def __str__(self):
         return self.label
+
+
+class VariantColor(Base):
+    """A color a form is available in, with its own optional photo."""
+    __tablename__ = "variant_colors"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    variant_id: Mapped[int] = mapped_column(ForeignKey("variants.id"), index=True)
+    color: Mapped[str]
+    image_data: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    image_mimetype: Mapped[str | None]
 
 
 class Order(Base):

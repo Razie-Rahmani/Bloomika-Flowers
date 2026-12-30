@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from ..models import Order, StatusUpdate, Who
 from ..deps import verify_admin_token
 from .. import db
-from ..catalog import CARD, COLORS, SINGLE, pay_text
+from ..catalog import CARD, COLORS, pay_text
 from ..config import BOT_TOKEN
 from ..bot.notifs import update_order_status_and_notify
 
@@ -45,13 +45,11 @@ def create_order(order: Order):
             if not variant:
                 raise HTTPException(status_code=400, detail="Choose an available option")
             name, price = f"{name} - {variant['label']}", variant["price"]
-        offered = product["colors"]
-        single = name.endswith(SINGLE) or f" - {SINGLE}" in name
+        offered = [c["key"] for c in variant["colors"]] if variant_id is not None else []
         if offered:
-            if (not colors or not set(colors) <= set(offered)
-                    or (len(colors) > 1 and (single or "mixed" in colors))):
+            if len(colors) != 1 or colors[0] not in offered:
                 raise HTTPException(status_code=400, detail="Choose an available color")
-            name += f" ({'، '.join(COLORS[c] for c in colors)})"
+            name += f" ({COLORS[colors[0]]})"
         elif colors:
             raise HTTPException(status_code=400, detail="Choose an available color")
         if name in items:

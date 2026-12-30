@@ -22,7 +22,7 @@ from .setup import bot, dp
 from .options import options_keyboard  # its handlers must register first
 from .keyboards import (
     admin_menu_keyboard, order_list_keyboard, order_detail_keyboard,
-    product_list_keyboard, product_detail_keyboard, faq_admin_list_keyboard,
+    product_list_keyboard, product_detail_keyboard, faq_admin_list_keyboard, done_keyboard,
 )
 from .notifs import update_order_status_and_notify, format_order_detail
 
@@ -76,7 +76,6 @@ async def admin_product_detail(callback: CallbackQuery):
     text = (
         f"{product['name']}\n"
         f"Price: {product['price']}\n"
-        f"Category: {product['category']}\n"
         f"Description: {description}\n"
         f"Photo: {photo_status}"
     )
@@ -103,7 +102,6 @@ async def admin_product_edit_prompt(callback: CallbackQuery, state: FSMContext):
     prompts = {
         "name": "Send the new name:",
         "price": "Send the new price (numbers only):",
-        "category": "Send the new category:",
         "description": "Send the new description (or \"skip\" to clear it):",
     }
     await state.set_state(AdminStates.waiting_input)
@@ -256,19 +254,19 @@ async def admin_text_input(message: Message, state: FSMContext):
 
         if target == "add_photo":
             product_id = db.create_product(
-                data["new_name"], data["new_price"], data["new_category"], data.get("new_description")
+                data["new_name"], data["new_price"], "", data.get("new_description")
             )
             if image_bytes:
                 if not db.save_product_image(product_id, image_bytes, mimetype):
                     image_bytes = None
                     await message.answer("Photo not saved: send a JPG, PNG or WebP under 5 MB.")
-            summary = f"Added \"{data['new_name']}\" — {data['new_price']} ({data['new_category']})"
+            summary = f"Added \"{data['new_name']}\" — {data['new_price']}"
             summary += " with photo." if image_bytes else " (no photo)."
-            await message.answer(summary, reply_markup=admin_menu_keyboard())
+            await message.answer(summary)
             await message.answer("Now choose colors and forms:", reply_markup=options_keyboard(product_id))
         else:  # edit_photo
             saved = db.save_product_image(data["product_id"], image_bytes, mimetype)
-            await message.answer("Photo updated." if saved else "Photo not saved: send a JPG, PNG or WebP under 5 MB.", reply_markup=admin_menu_keyboard())
+            await message.answer("Successfully updated! What to do next?" if saved else "Photo not saved: send a JPG, PNG or WebP under 5 MB.", reply_markup=done_keyboard(data["product_id"]))
 
         await state.clear()
         return
@@ -281,7 +279,7 @@ async def admin_text_input(message: Message, state: FSMContext):
 
     if target == "edit_name":
         db.update_product(data["product_id"], name=value)
-        await message.answer("Name updated.", reply_markup=admin_menu_keyboard())
+        await message.answer("Successfully updated! What to do next?", reply_markup=done_keyboard(data["product_id"]))
         await state.clear()
 
     elif target == "edit_price":
@@ -289,18 +287,13 @@ async def admin_text_input(message: Message, state: FSMContext):
             await message.answer("That doesn't look like a number — send the price again:")
             return
         db.update_product(data["product_id"], price=int(value))
-        await message.answer("Price updated.", reply_markup=admin_menu_keyboard())
-        await state.clear()
-
-    elif target == "edit_category":
-        db.update_product(data["product_id"], category=value)
-        await message.answer("Category updated.", reply_markup=admin_menu_keyboard())
+        await message.answer("Successfully updated! What to do next?", reply_markup=done_keyboard(data["product_id"]))
         await state.clear()
 
     elif target == "edit_description":
         new_description = None if value.lower() == "skip" else value
         db.update_product(data["product_id"], description=new_description)
-        await message.answer("Description updated.", reply_markup=admin_menu_keyboard())
+        await message.answer("Successfully updated! What to do next?", reply_markup=done_keyboard(data["product_id"]))
         await state.clear()
 
     elif target == "add_name":
@@ -311,11 +304,7 @@ async def admin_text_input(message: Message, state: FSMContext):
         if not value.isdigit():
             await message.answer("That doesn't look like a number — send the price again:")
             return
-        await state.update_data(new_price=int(value), target="add_category")
-        await message.answer("Send the category:")
-
-    elif target == "add_category":
-        await state.update_data(new_category=value, target="add_description")
+        await state.update_data(new_price=int(value), target="add_description")
         await message.answer("Send a description (or \"skip\" to leave it blank):")
 
     elif target == "add_description":

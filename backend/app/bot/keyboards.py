@@ -69,7 +69,6 @@ def product_detail_keyboard(product_id: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="Name", callback_data=f"pedit_name_{product_id}")],
         [InlineKeyboardButton(text="Price", callback_data=f"pedit_price_{product_id}")],
-        [InlineKeyboardButton(text="Category", callback_data=f"pedit_category_{product_id}")],
         [InlineKeyboardButton(text="Description", callback_data=f"pedit_description_{product_id}")],
         [InlineKeyboardButton(text="Photo", callback_data=f"pedit_photo_{product_id}")],
         [InlineKeyboardButton(text="Colors and forms", callback_data=f"popt_{product_id}")],
@@ -85,3 +84,10 @@ def faq_admin_list_keyboard(faqs: list[dict]) -> InlineKeyboardMarkup:
     ]
     buttons.append([BACK_BUTTON])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+def done_keyboard(product_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="Main menu", callback_data="admin_back")],
+        [InlineKeyboardButton(text="Continue editing", callback_data=f"pview_{product_id}")],
+        [InlineKeyboardButton(text="Edit or add another", callback_data="admin_products")],
+    ])

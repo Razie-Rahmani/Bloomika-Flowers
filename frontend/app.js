@@ -31,11 +31,20 @@ for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () => 
 
 const HEART = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20S4 15 4 9a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 6-8 11-8 11Z"/></svg>`;
 const media = p => `<span class="photo">${p.image_url ? `<img src="${esc(API_BASE + p.image_url)}" alt="${esc(p.name)}" loading="lazy">` : `<img class="blank" src="assets/brand/bloomika-logo.svg" alt="">`}</span>`;
-const card = (p, i) => `<div class="card enter" style="--i:${Math.min(i, 8)}" data-id="${p.id}" tabindex="0" role="button">
-  <button class="heart ${favs.includes(p.id) ? "on" : ""}" aria-pressed="${favs.includes(p.id)}" data-fav="${p.id}" aria-label="علاقه‌مندی">${HEART}</button>
-  ${media(p)}<div>${esc(p.name)}</div><span class="price">${money(p.price)}</span></div>`;
 const FORMS = ["دسته گل", "تک شاخه"];
-const has = (p, form) => form === "همه" || (p.variants || []).some(v => v.label === form);
+let color = null;
+const forms = (p, form) => (p.variants || []).filter(v => form === "همه" || v.label === form);
+const has = (p, form) => form === "همه" ? !color || (p.colors || []).includes(color)
+  : forms(p, form).some(v => !color || v.colors.some(c => c.key === color));
+/* The photo of this form and color, or the product's main one */
+const photoOf = (p, v, key) => v?.colors.find(c => c.key === key)?.image_url || p.image_url;
+const card = (p, i) => {
+  const v = forms(p, category).find(v => !color || v.colors.some(c => c.key === color)) || p.variants[0];
+  const key = color || v?.colors[0]?.key || "neutral";
+  return `<div class="card enter" data-tint="${key}" style="--i:${Math.min(i, 8)}" data-id="${p.id}" tabindex="0" role="button">
+  <button class="heart ${favs.includes(p.id) ? "on" : ""}" aria-pressed="${favs.includes(p.id)}" data-fav="${p.id}" aria-label="علاقه‌مندی">${HEART}</button>
+  ${media({ name: p.name, image_url: photoOf(p, v, key) })}<div>${esc(p.name)}</div><span class="price">${money(v?.price ?? p.price)}</span></div>`;
+};
 
 const empty = text => `<div class="empty"><p>${text}</p><button class="primary" data-go="home">دیدن گل‌ها</button></div>`;
 
@@ -55,6 +64,7 @@ function render() {
     <img class="brand-logo" src="assets/brand/bloomika-logo.svg" alt="Bloomika logo">
     <h1 class="brand-title">Bloomika</h1></div>
     <div class="chips">${cats.map(c => `<button class="chip ${c === category ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}</button>`).join("")}</div>
+    <div class="swatches">${[...new Set(products.flatMap(p => p.colors || []))].map(c => `<button class="${c === color ? "on" : ""}" data-color-filter="${c}" data-color="${c}" aria-label="${COLORS[c]}" aria-pressed="${c === color}"></button>`).join("")}</div>
     ${top ? `<button class="banner card" data-id="${top.id}"><span>پیشنهاد ما<h2>${esc(top.name)}</h2></span>${media(top)}</button>` : ""}
     <div class="grid">${products.filter(p => has(p, category)).map(card).join("")}</div>`;
 }
@@ -73,19 +83,27 @@ function morph(opening) {
 }
 
 const COLORS = { red: "قرمز", pink: "صورتی", white: "سفید", yellow: "زرد", blue: "آبی", purple: "بنفش", mixed: "ترکیبی" };
-const isSingle = v => v?.label === "تک شاخه";
+const reduced = () => still;
 
-/* One color for a single flower; several for a bouquet; "mixed" stands alone */
-function pickColor(key) {
-  const has = current.colors.includes(key);
-  if (key === "mixed" || isSingle(current.v)) current.colors = [key];
-  else current.colors = has ? current.colors.filter(c => c !== key) : [...current.colors.filter(c => c !== "mixed"), key];
-  if (!current.colors.length) current.colors = [key];
-  paintColors();
-}
-function paintColors() {
-  detail.querySelectorAll("[data-color]").forEach(b => b.classList.toggle("on", current.colors.includes(b.dataset.color)));
-  detail.dataset.tint = current.colors.length > 1 ? "mixed" : current.colors[0] || "neutral";
+/* Show the chosen form + color: swatches, price, photo and tint */
+function paint(animate) {
+  const { p, v } = current, open = v ? v.colors.map(c => c.key) : [];
+  if (!open.includes(current.color)) current.color = open[0];
+  detail.querySelectorAll(".sheet [data-color]").forEach(b => {
+    b.disabled = !open.includes(b.dataset.color);
+    b.classList.toggle("on", b.dataset.color === current.color);
+  });
+  $("#price", detail).textContent = money(v?.price ?? p.price);
+  detail.dataset.tint = current.color || "neutral";
+  const url = photoOf(p, v, current.color), img = $(".stage img", detail);
+  const src = url ? API_BASE + url : "assets/brand/bloomika-logo.svg";
+  if (img.getAttribute("src") === src) return;
+  const swap = () => { img.src = src; img.classList.toggle("blank", !url); };
+  if (!animate || reduced()) return swap();
+  img.animate([{ opacity: 1 }, { opacity: 0 }], 160).finished.then(() => {
+    swap();
+    img.decode().catch(() => {}).then(() => img.animate([{ opacity: 0 }, { opacity: 1 }], 240));
+  });
 }
 
 const STATUS = { pending_payment: "در انتظار پرداخت", pending_confirmation: "در حال بررسی پرداخت", confirmed: "در حال آماده‌سازی", rejected: "رسید رد شد", delivered: "تحویل شده" };
@@ -104,15 +122,19 @@ function show(html, el) {
 
 function open(p, el) {
   const variants = [...(p.variants || [])].sort((a, b) => FORMS.indexOf(a.label) - FORMS.indexOf(b.label));
-  const colors = p.colors || [];
-  current = { p: { ...p, variants }, v: variants[0], colors: colors.slice(0, 1) };
+  const v = variants.find(v => v.label === category) || variants.find(v => !color || v.colors.some(c => c.key === color)) || variants[0];
+  current = { p: { ...p, variants }, v, color };
   show(`<div class="stage">${media(p)}</div><div class="sheet">
-    <div class="title"><h1>${esc(p.name)}</h1><h2 id="price">${money(current.v?.price ?? p.price)}</h2></div>
-    ${variants.length ? `<div class="segment">${variants.map((v, i) => `<button class="${i ? "" : "on"}" data-variant="${v.id}">${esc(v.label)}</button>`).join("")}</div>` : ""}
-    ${colors.length ? `<div>رنگ‌ها<div class="swatches">${colors.map(c => `<button data-color="${c}" aria-label="${COLORS[c]}" title="${COLORS[c]}"></button>`).join("")}</div></div>` : ""}
-    <div><h2>توضیحات</h2><p>${esc(p.description)}</p></div>
+    <div class="title"><h1>${esc(p.name)}</h1><h2 id="price"></h2></div>
+    ${variants.length ? `<div class="segment" style="--n:${variants.length};--at:${variants.indexOf(v)}">${variants.map(x => `<button class="${x === v ? "on" : ""}" data-variant="${x.id}">${esc(x.label)}</button>`).join("")}</div>` : ""}
+    ${p.colors.length ? `<div>رنگ‌ها<div class="swatches">${p.colors.map(c => `<button data-color="${c}" aria-label="${COLORS[c]}"></button>`).join("")}</div></div>` : ""}
+    <div class="about"><h2>توضیحات</h2><p class="clamp">${esc(p.description)}</p><button data-more hidden>بیشتر بخوانید</button></div>
     <button class="primary" data-add>افزودن به سبد</button><button data-close>بازگشت</button></div>`, el);
-  paintColors();
+  paint(false);
+  const text = $(".clamp", detail);
+  $("[data-more]", detail).hidden = text.scrollHeight <= text.clientHeight + 1;
+  /* the flower emerges from behind the card */
+  if (!reduced()) $(".stage img", detail).animate([{ transform: "translateY(36px) scale(.94)", clipPath: "inset(0 0 24% 0)", opacity: .4 }, { transform: "none", clipPath: "inset(0 0 0 0)", opacity: 1 }], { duration: 1000, easing: "cubic-bezier(.2,.8,.2,1)" });
 }
 
 const orderCard = (o, i) => `<div class="order card enter" style="--i:${i}" data-order="${o.id}" tabindex="0" role="button">
@@ -209,7 +231,7 @@ view.addEventListener("submit", async e => {
 });
 
 addEventListener("click", e => {
-  const t = e.target.closest("[data-fav],[data-go],[data-cat],[data-variant],[data-color],[data-add],[data-close],[data-qty],[data-pay],[data-order],[data-id]");
+  const t = e.target.closest("[data-fav],[data-go],[data-cat],[data-color-filter],[data-variant],[data-color],[data-more],[data-add],[data-close],[data-qty],[data-pay],[data-order],[data-id]");
   if (!t) return;
   const d = t.dataset;
   if (d.fav) { const id = +d.fav; favs = favs.includes(id) ? favs.filter(x => x !== id) : [...favs, id]; t.classList.toggle("on", favs.includes(id)); t.setAttribute("aria-pressed", favs.includes(id)); save(); if (page === "favs") render(); }
@@ -217,17 +239,22 @@ addEventListener("click", e => {
   else if (d.order) showOrder(orders.find(o => o.id === +d.order), t);
   else if (d.go) { page = d.go; detail.hidden = true; tg?.BackButton?.hide(); render(); scrollTo(0, 0); }
   else if (d.cat) { category = d.cat; render(); }
+  else if (d.colorFilter) { color = color === d.colorFilter ? null : d.colorFilter; render(); }
   else if (d.variant) {
     current.v = current.p.variants.find(v => v.id === +d.variant);
     detail.querySelectorAll("[data-variant]").forEach(b => b.classList.toggle("on", b === t));
-    if (isSingle(current.v)) current.colors = current.colors.slice(0, 1);
-    paintColors();
-    $("#price").textContent = money(current.v.price);
+    t.parentElement.style.setProperty("--at", current.p.variants.indexOf(current.v));
+    paint(true);
   }
-  else if (d.color) pickColor(d.color);
+  else if (d.color) { current.color = d.color; paint(true); }
+  else if ("more" in d) {
+    const text = t.previousElementSibling, from = text.offsetHeight;
+    text.classList.remove("clamp"); t.hidden = true;
+    if (!reduced()) text.animate([{ height: `${from}px`, overflow: "hidden" }, { height: `${text.offsetHeight}px`, overflow: "hidden" }], 300);
+  }
   else if ("add" in d) {
     const { p, v } = current, variant_id = v?.id ?? null;
-    const colors = [...current.colors].sort();
+    const colors = current.color ? [current.color] : [];
     const found = cart.find(c => c.id === p.id && c.variant_id === variant_id && String(c.colors) === String(colors));
     if (found) found.qty = Math.min(found.qty + 1, 99);
     else cart.push({ id: p.id, variant_id, colors, name: [p.name, v?.label, colors.map(c => COLORS[c]).join("، ")].filter(Boolean).join(" - "), price: v?.price ?? p.price, qty: 1 });

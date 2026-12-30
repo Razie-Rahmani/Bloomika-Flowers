@@ -1,6 +1,6 @@
 """Demo catalog, used only by the development database."""
 from .catalog import BOUQUET, SINGLE
-from .db import create_product, list_products, set_form_price
+from .db import create_product, get_product, list_products, set_form_price, toggle_color
 from .orm import Product, Session
 
 # name, category, colors, description, single price, bouquet price (0 = not offered)
@@ -22,3 +22,6 @@ def seed() -> None:
         for label, price in ((SINGLE, single), (BOUQUET, bouquet)):
             if price:
                 set_form_price(pid, label, price)
+        for v in get_product(pid)["variants"]:
+            for color in colors:
+                toggle_color(v["id"], color)

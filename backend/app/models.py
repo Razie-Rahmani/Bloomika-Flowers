@@ -6,7 +6,7 @@ from typing import Literal, Optional
 class Product(BaseModel):
     name: str
     price: int = Field(gt=0)
-    category: str
+    category: str = ""
     description: Optional[str] = None
 
 
